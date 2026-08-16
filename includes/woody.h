@@ -11,7 +11,7 @@
 typedef struct s_file
 {
     char        *path;
-    unsigned char *buf;
+    unsigned char *buff;
     size_t      size;
 }   t_file;
 
@@ -45,7 +45,9 @@ typedef struct s_woody
 
 void parse_args(int ac, char **av, t_woody *w);
 void read_file(t_woody *w);
+void write_file(t_woody *w);
 void elf_parser(t_woody *w);
 void load_stub(t_woody *w);
+void append_stub(t_woody *w);
 
 #endif

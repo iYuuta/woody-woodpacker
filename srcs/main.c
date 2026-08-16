@@ -10,4 +10,6 @@ int main(int ac, char **av) {
     read_file(&woody);
     elf_parser(&woody);
     load_stub(&woody);
+    append_stub(&woody);
+    write_file(&woody);
 }
