@@ -46,5 +46,6 @@ typedef struct s_woody
 void parse_args(int ac, char **av, t_woody *w);
 void read_file(t_woody *w);
 void elf_parser(t_woody *w);
+void load_stub(t_woody *w);
 
 #endif

@@ -9,4 +9,5 @@ int main(int ac, char **av) {
     parse_args(ac, av, &woody);
     read_file(&woody);
     elf_parser(&woody);
+    load_stub(&woody);
 }
