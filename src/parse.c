@@ -17,7 +17,7 @@ bool 	op_type(int c, char **v, uint8_t *current_arg, _data* data) {
 	(*current_arg)++;
 	size_t	inp_size = wstrlen(v[*current_arg]);
 	if (inp_size > 6) {
-		fprintf(stderr, "dump \"executable type\": %s\n", v[*current_arg]);
+		fprintf(stderr, "dump \"executable type\": %s; try --help\n", v[*current_arg]);
 		return false;
 	}
 
@@ -25,10 +25,10 @@ bool 	op_type(int c, char **v, uint8_t *current_arg, _data* data) {
 		data->input.etype = ELF;
 	else if (!wstrcmp(v[*current_arg], "pe") || !wstrcmp(v[*current_arg], "PE"))
 		data->input.etype = PE;
-	else if (!wstrcmp(v[*current_arg], "MACH-0") || !wstrcmp(v[*current_arg], "mach-o"))
+	else if (!wstrcmp(v[*current_arg], "MACH-O") || !wstrcmp(v[*current_arg], "mach-o"))
 		data->input.etype = MACH_O;
 	else {
-		fprintf(stderr, "unsupported \"Executable Type\": %s\n", v[*current_arg]);
+		fprintf(stderr, "unsupported \"Executable Type\": %s; try --help\n", v[*current_arg]);
 		return false;
 	}
 	data->input.isset_type = true;
@@ -46,7 +46,7 @@ bool	op_architecture(int c, char **v, uint8_t *current_arg, _data* data) {
 		|| endptr == v[*current_arg] || *endptr != '\0'
 		|| arch_nm <= 0 || arch_nm >= U08_MAX
 		|| (arch_nm != 32 && arch_nm != 64)) {
-		printf("invalid \"Architecture\" value: %s\n", v[*current_arg]);
+		fprintf(stderr, "invalid \"Architecture\" value: %s; try --help.\n", v[*current_arg]);
 		return false;
 	}
 	
@@ -66,11 +66,13 @@ bool parse_params(uint64_t c, char **v, _data *data) {
 
 
 	if (c == 2 && (!wstrcmp(v[c-1], "-V") || !wstrcmp(v[c-1], "--version"))) {
-		fprintf(stdout, "woody_woodpacker: %s\n\n", woody_version);
-		exit(0);
-	}
-	else if (c == 2 && (!wstrcmp(v[c-1], "-?") || !wstrcmp(v[c-1], "--help")))
+		fprintf(stdout, "woody_woodpacker: %s\n", woody_version);
 		return false;
+	}
+	else if (c == 2 && (!wstrcmp(v[c-1], "-?") || !wstrcmp(v[c-1], "--help"))) {
+		display_help();
+		return false;
+	}
 
 	for (uint8_t current_arg = 1; current_arg < c - 1; current_arg+=1) {
 		valid_arg = false;
@@ -81,15 +83,17 @@ bool parse_params(uint64_t c, char **v, _data *data) {
 			if (!wstrcmp(v[current_arg], full_name_args[current_possible_param])
 				|| !wstrcmp(v[current_arg], possible_one_char_param)) {
 				valid_arg = param_ops[current_possible_param](c, v, &current_arg, data);
+				if (!valid_arg)
+					return false;
 				break;
 			}
 		}
-		if (!valid_arg)
+		if (!valid_arg) {
+			fprintf(stderr, "Invalid argument \"%s\"; try --help.\n", v[current_arg]);
 			return false;
+		}
 	}
 
-	if (!data->input.isset_type)
-		data->input.etype = ELF;
 	if (!data->input.isset_arch)
 		data->input.arch = _64;
 

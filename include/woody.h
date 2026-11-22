@@ -62,6 +62,7 @@ typedef struct {
 	//
 	bool		isset_arch: 1;
 	bool		isset_type: 1;
+	bool		isset_verbose: 1;
 	//
 	ARCH		arch;  // 32, 64
 	FT		etype; // elf, pe, mach-o
