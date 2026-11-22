@@ -1,0 +1,89 @@
+#ifndef WOODY_WOODPACKER 
+# define WOODY_WOODPACKER
+
+# define _GNU_SOURCE
+
+# include <elf.h>
+
+# include <stdint.h>
+# include <stdio.h>
+# include <stdlib.h>
+# include <unistd.h>
+# include <errno.h>
+
+// GENERAL PURPOSE MACROS
+# define PNAME			"woody_woodpacker"
+# define woody_version		"0x1 <foundations.>"
+# define value_params_size	3
+
+// KBYTES UNITS IN BYTES
+# define _64KB		0x10000
+# define _32KB		0x8000
+# define _16KB		0x4000
+# define _08KB		0x2000
+# define _04KB		0x1000
+
+// UNSINGED INTEGER TYPES MAX VALUES
+# define U64_MAX		0xffffffffffffffff
+# define U32_MAX		0xffffffff
+# define U16_MAX		0xffff
+# define U08_MAX		0xff
+
+# ifndef bool
+typedef uint8_t bool;
+# endif
+
+# ifndef true
+# define true 0x1
+# endif
+
+# ifndef false
+# define false 0x0
+# endif
+
+typedef enum FTs {
+	ELF,
+	PE,
+	MACH_O
+} FT;
+
+typedef enum ARCHs {
+	_32,
+	_64
+} ARCH;
+
+# define DEFAULT_FT 	ELF
+# define DEFAULT_ARCH	_32
+
+typedef struct {
+	uint8_t		version : 1;
+	uint8_t		help : 1;
+	uint8_t		verbose : 1;
+	//
+	bool		isset_arch: 1;
+	bool		isset_type: 1;
+	//
+	ARCH		arch;  // 32, 64
+	FT		etype; // elf, pe, mach-o
+} __attribute__((packed)) _options;
+
+typedef struct {
+	int		_file;
+	_options	input;
+} __attribute__((packed)) _data;
+
+// string.c
+void wmemzero(volatile uint8_t*, uint32_t); 
+void wmemset(volatile void*, uint8_t, uint32_t);
+void wmemsetw(volatile uint16_t*, uint16_t, uint32_t);
+void wmemsetdw(volatile uint32_t*, uint32_t, uint32_t);
+uint8_t wstrcmp(uint8_t*, uint8_t*);
+uint16_t wstrlen(uint8_t*);
+
+// print.c
+void print_usage(uint64_t);
+void display_help();
+
+bool parse_params(uint64_t, char **, _data*);
+
+#endif
