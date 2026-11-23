@@ -26,6 +26,11 @@ uint8_t wstrcmp(uint8_t *str1, uint8_t *str2) {
         return *str1 - *str2;
 }
 
+uint8_t wmemcmp(uint8_t *str1, uint8_t *str2, uint64_t s) {
+        for (; s && *str1 != 0 && *str2 != 0 && *str1 == *str2; s--, str1++, str2++);
+        return *str1 - *str2;
+}
+
 uint16_t wstrlen(uint8_t *str) {
         uint16_t len = 0;
         for (; *str != 0; str++)

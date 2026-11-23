@@ -10,6 +10,9 @@
 # include <stdlib.h>
 # include <unistd.h>
 # include <errno.h>
+# include <fcntl.h>
+
+# include <sys/stat.h>
 
 // GENERAL PURPOSE MACROS
 # define PNAME			"woody_woodpacker"
@@ -69,15 +72,22 @@ typedef struct {
 } __attribute__((packed)) _options;
 
 typedef struct {
-	int		_file;
+	int		_ifile;
+	int		_ofile;
 	_options	input;
 } __attribute__((packed)) _data;
+
+// io.c
+uint16_t rd16(uint8_t*, bool);
+uint32_t rd32(uint8_t*, bool);
+uint64_t rd64(uint8_t*, bool);
 
 // string.c
 void wmemzero(volatile uint8_t*, uint32_t); 
 void wmemset(volatile void*, uint8_t, uint32_t);
 void wmemsetw(volatile uint16_t*, uint16_t, uint32_t);
 void wmemsetdw(volatile uint32_t*, uint32_t, uint32_t);
+uint8_t wmemcmp(uint8_t*, uint8_t*, uint64_t);
 uint8_t wstrcmp(uint8_t*, uint8_t*);
 uint16_t wstrlen(uint8_t*);
 
@@ -85,6 +95,7 @@ uint16_t wstrlen(uint8_t*);
 void print_usage(uint64_t);
 void display_help();
 
+// parse.c
 bool parse_params(uint64_t, char **, _data*);
 
 #endif
