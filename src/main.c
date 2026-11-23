@@ -1,7 +1,7 @@
 #include <woody.h>
 
-bool validate_file_basic(char **v, _data *data) {
-	data->_ifile = open(v[1], O_RDONLY, 0);
+bool validate_file_basic(char *path, _data *data) {
+	data->_ifile = open(path, O_RDONLY, 0);
 	if (data->_ifile < 0) {
 		perror("open");
 		return false;
@@ -9,7 +9,7 @@ bool validate_file_basic(char **v, _data *data) {
 
 	uint8_t f_magic[0x4] = {0};
 	if (read(data->_ifile, f_magic, 4) != 4) {
-		close(data->_ifile);
+		cleanup_lv0(data);
 		perror("read");
 		return false;
 	}
@@ -17,37 +17,47 @@ bool validate_file_basic(char **v, _data *data) {
 	uint8_t *smagics[0x3] = { ELF_MAGIC, PE_MAGIC, MACH_O_MAGIC };
 	if (wmemcmp(f_magic, smagics[data->input.etype], 4)) {
 		fprintf(stderr, "Invalid File Type / Input Type Mismatch\n");
-		close(data->_ifile);
+		cleanup_lv0(data);
 		return false;
 	}
 	
-	if (lseek(data->_ifile, 0, SEEK_SET) < 0) {
+	data->input.file_size = lseek(data->_ifile, 0, SEEK_END);
+	if (data->input.file_size < 0) {
 		perror("lseek");
-		close(data->_ifile);
+		cleanup_lv0(data);
 		return false;
 	}
+
+	data->input.file_size += 4;
 	return true;
 }
 
 int main(uint64_t c, uint64_t v) {
+
 	if (c < 2 || c > 0xff) {
 		print_usage(v);
 		return 1;
 	}
-	
 	_data data;
 	wmemset(&data, 0, sizeof(_data));
 	if (c >= 2 && !parse_params(c, (char**)v, &data)) 
 		return 1;
 
-	/*printf("arch: %s, etype: %s, verbose: %i\n",
-		data.input.arch == _32 ? "32bit" : "64bit",
-		data.input.etype == ELF ? "ELF" : data.input.etype == PE ? "PE" : data.input.etype == MACH_O ? "MACH-O" : "??",
-		data.input.verbose);
-		*/
-
-	if (!validate_file_basic((char**)v, &data))
+	if (!validate_file_basic(((char**)v)[c-1], &data))
 		return 1;
-
+	
+	data._memptr = mmap(NULL, data.input.file_size, PROT_READ, MAP_PRIVATE, data._ifile, 0);
+	if (data._memptr == MAP_FAILED) {
+		cleanup_lv0(&data);
+		perror("mmap");
+		return 1;
+	}
 	close(data._ifile);
+	
+	switch (data.input.etype) {
+		case ELF: return elf_pack_main(&data);
+		case PE:  return pe_pack_main(&data);
+		case MACH_O: return macho_pack_main(&data);
+		default: break;
+	}
 }

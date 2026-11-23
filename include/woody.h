@@ -5,14 +5,13 @@
 
 # include <elf.h>
 
+# include <sys/mman.h>
 # include <stdint.h>
 # include <stdio.h>
 # include <stdlib.h>
 # include <unistd.h>
 # include <errno.h>
 # include <fcntl.h>
-
-# include <sys/stat.h>
 
 // GENERAL PURPOSE MACROS
 # define PNAME			"woody_woodpacker"
@@ -72,6 +71,8 @@ typedef struct {
 	bool		isset_type: 1;
 	bool		isset_verbose: 1;
 	//
+	size_t		file_size;
+	//
 	ARCH		arch;  // 32, 64
 	FT		etype; // elf, pe, mach-o
 } __attribute__((packed)) _options;
@@ -79,13 +80,28 @@ typedef struct {
 typedef struct {
 	int		_ifile;
 	int		_ofile;
+	uint8_t		*_memptr;
 	_options	input;
 } __attribute__((packed)) _data;
 
-// io.c
+// ENio.c
 uint16_t rd16(uint8_t*, bool);
 uint32_t rd32(uint8_t*, bool);
 uint64_t rd64(uint8_t*, bool);
+
+// elf.c
+int elf_pack_main(_data*);
+
+// pe.c
+int pe_pack_main(_data*);
+
+// macho.c
+int macho_pack_main(_data*);
+
+// cleanup.c
+void cleanup_lv0(_data*);
+void cleanup_lv1(_data*);
+void cleanup_lv1(_data*);
 
 // string.c
 void wmemzero(volatile uint8_t*, uint32_t); 
