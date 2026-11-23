@@ -11,7 +11,7 @@ $(NAME): $(OBJ)
 
 build/%.o: src/%.c $(HR)
 	@mkdir -p $(dir $@)
-	$(CC) -Iinclude -c $< -o $@ 
+	$(CC) -O3 -Iinclude -c $< -o $@ 
 
 clean:
 	rm -rf build

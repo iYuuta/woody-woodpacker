@@ -2,27 +2,27 @@
 
 bool validate_file_basic(char *path, _data *data) {
 	data->_ifile = open(path, O_RDONLY, 0);
-	if (data->_ifile < 0) {
+	if (_unlikely_(data->_ifile < 0)) {
 		perror("open");
 		return false;
 	}
 
 	uint8_t f_magic[0x4] = {0};
-	if (read(data->_ifile, f_magic, 4) != 4) {
+	if (_unlikely_(read(data->_ifile, f_magic, 4) != 4)) {
 		cleanup_lv0(data);
 		perror("read");
 		return false;
 	}
 
 	uint8_t *smagics[0x3] = { ELF_MAGIC, PE_MAGIC, MACH_O_MAGIC };
-	if (wmemcmp(f_magic, smagics[data->input.etype], 4)) {
+	if (_unlikely_(wmemcmp(f_magic, smagics[data->input.etype], 4))) {
 		fprintf(stderr, "Invalid File Type / Input Type Mismatch\n");
 		cleanup_lv0(data);
 		return false;
 	}
 	
 	data->input.file_size = lseek(data->_ifile, 0, SEEK_END);
-	if (data->input.file_size < 0) {
+	if (_unlikely_(data->input.file_size < 0)) {
 		perror("lseek");
 		cleanup_lv0(data);
 		return false;
@@ -47,7 +47,7 @@ int main(uint64_t c, uint64_t v) {
 		return 1;
 	
 	data._memptr = mmap(NULL, data.input.file_size, PROT_READ, MAP_PRIVATE, data._ifile, 0);
-	if (data._memptr == MAP_FAILED) {
+	if (_unlikely_(data._memptr == MAP_FAILED)) {
 		cleanup_lv0(&data);
 		perror("mmap");
 		return 1;

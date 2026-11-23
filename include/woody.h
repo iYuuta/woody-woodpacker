@@ -36,6 +36,9 @@
 # define U16_MAX		0xffff
 # define U08_MAX		0xff
 
+# define _likey_(x)        __builtin_expect(!!(x), 1)
+# define _unlikely_(x)      __builtin_expect(!!(x), 0)
+
 # ifndef bool
 typedef uint8_t bool;
 # endif

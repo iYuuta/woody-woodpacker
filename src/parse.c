@@ -65,11 +65,11 @@ bool parse_params(uint64_t c, char **v, _data *data) {
 	bool	(*param_ops[value_params_size])(int, char**, uint8_t*, _data*) = { op_verbose, op_type, op_architecture };
 
 
-	if (c == 2 && (!wstrcmp(v[c-1], "-V") || !wstrcmp(v[c-1], "--version"))) {
+	if (_unlikely_(c == 2 && (!wstrcmp(v[c-1], "-V") || !wstrcmp(v[c-1], "--version")))) {
 		fprintf(stdout, "woody_woodpacker: %s\n", woody_version);
 		return false;
 	}
-	else if (c == 2 && (!wstrcmp(v[c-1], "-?") || !wstrcmp(v[c-1], "--help"))) {
+	else if (_unlikely_(c == 2 && (!wstrcmp(v[c-1], "-?") || !wstrcmp(v[c-1], "--help")))) {
 		display_help();
 		return false;
 	}
