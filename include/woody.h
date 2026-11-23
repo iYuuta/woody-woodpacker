@@ -16,6 +16,7 @@
 // GENERAL PURPOSE MACROS
 # define PNAME			"woody_woodpacker"
 # define woody_version		"0x1 <foundations.>"
+# define TPNAME			"woody"
 # define value_params_size	0x3
 
 // FILE SIGNATURES
@@ -36,7 +37,7 @@
 # define U16_MAX		0xffff
 # define U08_MAX		0xff
 
-# define _likey_(x)        __builtin_expect(!!(x), 1)
+# define _likely_(x)        __builtin_expect(!!(x), 1)
 # define _unlikely_(x)      __builtin_expect(!!(x), 0)
 
 # ifndef bool
@@ -69,21 +70,24 @@ typedef struct {
 	uint8_t		version : 1;
 	uint8_t		help : 1;
 	uint8_t		verbose : 1;
-	//
 	bool		isset_arch: 1;
 	bool		isset_type: 1;
 	bool		isset_verbose: 1;
-	//
 	size_t		file_size;
-	//
 	ARCH		arch;  // 32, 64
 	FT		etype; // elf, pe, mach-o
 } __attribute__((packed)) _options;
 
 typedef struct {
+	size_t		file_size;
+} __attribute__((packed)) _output;
+
+typedef struct {
 	int		_ifile;
 	int		_ofile;
-	uint8_t		*_memptr;
+	uint8_t		*_imemptr;
+	uint8_t		*_omemptr;
+	_output		output;
 	_options	input;
 } __attribute__((packed)) _data;
 
@@ -104,7 +108,12 @@ int macho_pack_main(_data*);
 // cleanup.c
 void cleanup_lv0(_data*);
 void cleanup_lv1(_data*);
-void cleanup_lv1(_data*);
+void cleanup_lv2(_data*);
+void cleanup_lv3(_data*);
+void cleanup_lv01(_data*);
+void cleanup_lv23(_data*);
+void cleanup_lv13(_data*);
+void cleanup_lv12(_data*);
 
 // string.c
 void wmemzero(volatile uint8_t*, uint32_t); 
@@ -113,6 +122,8 @@ void wmemsetw(volatile uint16_t*, uint16_t, uint32_t);
 void wmemsetdw(volatile uint32_t*, uint32_t, uint32_t);
 uint8_t wmemcmp(uint8_t*, uint8_t*, uint64_t);
 uint8_t wstrcmp(uint8_t*, uint8_t*);
+void wmemcpy(uint8_t*, uint8_t*, uint64_t);
+void wstrcpy(uint8_t*, uint8_t*);
 uint16_t wstrlen(uint8_t*);
 
 // print.c

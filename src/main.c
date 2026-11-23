@@ -46,8 +46,8 @@ int main(uint64_t c, uint64_t v) {
 	if (!validate_file_basic(((char**)v)[c-1], &data))
 		return 1;
 	
-	data._memptr = mmap(NULL, data.input.file_size, PROT_READ, MAP_PRIVATE, data._ifile, 0);
-	if (_unlikely_(data._memptr == MAP_FAILED)) {
+	data._imemptr = mmap(NULL, data.input.file_size, PROT_READ, MAP_PRIVATE, data._ifile, 0);
+	if (_unlikely_(data._imemptr == MAP_FAILED)) {
 		cleanup_lv0(&data);
 		perror("mmap");
 		return 1;

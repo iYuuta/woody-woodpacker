@@ -31,6 +31,16 @@ uint8_t wmemcmp(uint8_t *str1, uint8_t *str2, uint64_t s) {
         return *str1 - *str2;
 }
 
+void wmemcpy(uint8_t *m1, uint8_t *m2, uint64_t s) {
+	for (; s; s--, m1++, m2++)
+		*m1 = *m2;
+}
+
+void wstrcpy(uint8_t *m1, uint8_t *m2) {
+	for (; *m1 != 0 && *m2 != 0; m1++, m2++)
+		*m1 = *m2;
+}
+
 uint16_t wstrlen(uint8_t *str) {
         uint16_t len = 0;
         for (; *str != 0; str++)
