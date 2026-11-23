@@ -11,13 +11,13 @@ $(NAME): $(OBJ)
 
 build/%.o: src/%.c $(HR)
 	@mkdir -p $(dir $@)
-	$(CC) -fno-builtin -Iinclude -c $< -o $@ 
+	$(CC) -std=c11 -Iinclude -c $< -o $@ 
 
 clean:
 	rm -rf build
 
 fclean: clean
-	rm -rf $(NAME)
+	rm -rf $(NAME) woody
 
 re: fclean all
 

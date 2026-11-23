@@ -41,7 +41,7 @@
 # define _unlikely_(x)      __builtin_expect(!!(x), 0)
 
 # ifndef bool
-typedef uint8_t bool;
+typedef unsigned char bool;
 # endif
 
 # ifndef true
