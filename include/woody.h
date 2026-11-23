@@ -17,7 +17,12 @@
 // GENERAL PURPOSE MACROS
 # define PNAME			"woody_woodpacker"
 # define woody_version		"0x1 <foundations.>"
-# define value_params_size	3
+# define value_params_size	0x3
+
+// FILE SIGNATURES
+# define ELF_MAGIC	"\x7f\x45\x4c\x46"
+# define PE_MAGIC	"\x50\x45\x00\x00"
+# define MACH_O_MAGIC	"\xfe\xed\xfa\xce"
 
 // KBYTES UNITS IN BYTES
 # define _64KB		0x10000
