@@ -26,9 +26,13 @@ void elf_outfile(_data *data) {
 	close(data->_ofile);
 }
 
-bool elf_inject(_data *data, uint16_t c_ph_entry) {
+bool elf_encrypt(_data *data, uint16_t c_ph_entry) {
 	fprintf(stdout, "%i: code segment\n", c_ph_entry);
 	return true;
+}
+
+void elf_inject(_data *data, uint16_t ph_entry) {
+	fprintf(stdout, "_exper1: Target PH entry: %i\n", ph_entry);
 }
 
 int elf_pack_main(_data *data) {
@@ -74,22 +78,22 @@ int elf_pack_main(_data *data) {
 			_64Phdr = (Elf64_Phdr*)(data->_imemptr + e_phoff + c_ph*e_phentsize);
 			_32Phdr = (Elf32_Phdr*)(data->_imemptr + e_phoff + c_ph*e_phentsize);
 			if (!code_found && _CsegHdr_(PF_X | PF_R)) 
-				code_found = elf_inject(data, c_ph);
+				code_found = elf_encrypt(data, c_ph);
 			else if ((1U << _dynPhdr_(p_type)) & segtypes_prefer_bitmap_magic) {
 				if (_dynPhdr_(p_type) < (counter&0xffff))
-					counter = _dynPhdr_(p_type) << 0x10 | c_ph;
+					counter = (c_ph << 0x10) | _dynPhdr_(p_type);
 			}
-			else if (counter&0xffff == 0xf && _SnoPref_( _dynPhdr_( p_type ) ))
-				counter = 0xe << 0x10 | c_ph;
+			else if ((counter&0xffff) == 0xf && _SnoPref_( _dynPhdr_( p_type ) ))
+				counter = (c_ph << 0x10) | 0xe;
 			wmemcpy(data->_omemptr + e_phoff + c_ph*e_phentsize,
 				data->_imemptr + e_phoff + c_ph*e_phentsize, e_phentsize);
 		}
 		if ((counter & 0xffff) == 0xf || !code_found) {
-			fprintf(stderr, "Cound Not Work with this Elf!\n");
+			fprintf(stderr, "Could Not Work with this Elf!\n");
 			cleanup_lv13(data);
 			return 1;
 		}
-		fprintf(stdout, "_exper1: Target PH entry: %i\n", counter & 0x0000ffff);
+		elf_inject(data, counter >> 0x10);
 	}
 
 	cleanup_lv13(data);
