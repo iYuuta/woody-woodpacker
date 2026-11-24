@@ -17,7 +17,7 @@ clean:
 	rm -rf build
 
 fclean: clean
-	rm -rf $(NAME) woody
+	rm -rf $(NAME)
 
 re: fclean all
 

@@ -26,13 +26,17 @@ void elf_outfile(_data *data) {
 	close(data->_ofile);
 }
 
+bool elf_inject(_data *data, uint16_t c_ph_entry) {
+	fprintf(stdout, "%i: code segment\n", c_ph_entry);
+	return true;
+}
+
 int elf_pack_main(_data *data) {
 	if (data->_imemptr[EI_DATA] != 1) {
 		fprintf(stderr, "Elf is MSB. Fuck off!\n");
 		cleanup_lv1(data);
 		return 1;
 	}
-
 	Elf64_Ehdr *_64Ehdr = (Elf64_Ehdr*)data->_imemptr;
 	Elf32_Ehdr *_32Ehdr = (Elf32_Ehdr*)data->_imemptr;
 #define _dynEhdr_(f) (_likely_(data->input.arch == _64) ? _64Ehdr->f : _32Ehdr->f)
@@ -53,18 +57,39 @@ int elf_pack_main(_data *data) {
 		cleanup_lv1(data);
 		return 1;
 	}
-
 	elf_outfile(data);
 	wmemcpy(data->_omemptr, data->_imemptr, e_phoff);
 
 	Elf64_Phdr *_64Phdr;
 	Elf32_Phdr *_32Phdr;
 #define _dynPhdr_(f) (_likely_(data->input.arch == _64) ? _64Phdr->f : _32Phdr->f)
+#define _CsegHdr_(m) ((_dynPhdr_( p_type ) == PT_LOAD) && ( ( _dynPhdr_( p_flags ) & (m) ) == (m) ))
+	{
+		uint8_t segtypes_prefer_bitmap_magic = 0b000110001; // :0 PT_NULL, :4 PT_NOTE, :5 PT_SHLIB
+		uint32_t counter = 0xf; // :0-15 rank, :16-31 target_ph_entry
+		bool code_found = false;
+#define _SnoPref_(t) (((t) == PT_GNU_PROPERTY) || ((t) == PT_GNU_RELRO))
 
-	for (uint16_t c_ph=0; c_ph < e_phnum; c_ph++) {
-		_64Phdr = (Elf64_Phdr*)(data->_imemptr + e_phoff + c_ph*e_phentsize);
-		_32Phdr = (Elf32_Phdr*)(data->_imemptr + e_phoff + c_ph*e_phentsize);
-		fprintf(stdout, "PH_%i: p_type (%x)\n",  c_ph, _dynPhdr_( p_type ) );
+		for (uint16_t c_ph=0; c_ph < e_phnum && c_ph < U16_MAX; c_ph++) {
+			_64Phdr = (Elf64_Phdr*)(data->_imemptr + e_phoff + c_ph*e_phentsize);
+			_32Phdr = (Elf32_Phdr*)(data->_imemptr + e_phoff + c_ph*e_phentsize);
+			if (!code_found && _CsegHdr_(PF_X | PF_R)) 
+				code_found = elf_inject(data, c_ph);
+			else if ((1U << _dynPhdr_(p_type)) & segtypes_prefer_bitmap_magic) {
+				if (_dynPhdr_(p_type) < (counter&0xffff))
+					counter = _dynPhdr_(p_type) << 0x10 | c_ph;
+			}
+			else if (counter&0xffff == 0xf && _SnoPref_( _dynPhdr_( p_type ) ))
+				counter = 0xe << 0x10 | c_ph;
+			wmemcpy(data->_omemptr + e_phoff + c_ph*e_phentsize,
+				data->_imemptr + e_phoff + c_ph*e_phentsize, e_phentsize);
+		}
+		if ((counter & 0xffff) == 0xf || !code_found) {
+			fprintf(stderr, "Cound Not Work with this Elf!\n");
+			cleanup_lv13(data);
+			return 1;
+		}
+		fprintf(stdout, "_exper1: Target PH entry: %i\n", counter & 0x0000ffff);
 	}
 
 	cleanup_lv13(data);

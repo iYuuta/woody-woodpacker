@@ -16,7 +16,7 @@
 // GENERAL PURPOSE MACROS
 # define PNAME			"woody_woodpacker"
 # define woody_version		"0x1 <foundations.>"
-# define TPNAME			"woody"
+# define TPNAME			"rep"
 # define value_params_size	0x3
 
 // FILE SIGNATURES
@@ -41,7 +41,7 @@
 # define _unlikely_(x)      __builtin_expect(!!(x), 0)
 
 # ifndef bool
-typedef unsigned char bool;
+typedef uint8_t bool;
 # endif
 
 # ifndef true
