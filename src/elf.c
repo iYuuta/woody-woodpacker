@@ -27,11 +27,28 @@ void elf_outfile(_data *data) {
 }
 
 bool elf_encrypt(_data *data, uint16_t c_ph_entry) {
-	fprintf(stdout, "%i: code segment\n", c_ph_entry);
+	Elf64_Ehdr *_64Ehdr = (Elf64_Ehdr*)data->_imemptr;
+	Elf32_Ehdr *_32Ehdr = (Elf32_Ehdr*)data->_imemptr;
+	Elf64_Phdr *_64Phdr;
+	Elf32_Phdr *_32Phdr;
+#define _dynEhdr_(f) (_likely_(data->input.arch == _64) ? _64Ehdr->f : _32Ehdr->f)
+#define _dynPhdr_(f) (_likely_(data->input.arch == _64) ? _64Phdr->f : _32Phdr->f)
+
+	uint64_t e_entry = _dynEhdr_(e_entry);
+
+	fprintf(stdout, "%i: code segment, %lx\n", c_ph_entry, e_entry);
 	return true;
 }
 
 void elf_inject(_data *data, uint16_t ph_entry) {
+	Elf64_Ehdr *_64Ehdr = (Elf64_Ehdr*)data->_imemptr;
+	Elf32_Ehdr *_32Ehdr = (Elf32_Ehdr*)data->_imemptr;
+#define _dynEhdr_(f) (_likely_(data->input.arch == _64) ? _64Ehdr->f : _32Ehdr->f)
+
+	uint64_t e_entry = _dynEhdr_(e_entry);
+
+	fprintf(stdout, "%i: code segment, %lx\n", c_ph_entry, e_entry);
+
 	fprintf(stdout, "_exper1: Target PH entry: %i\n", ph_entry);
 }
 
