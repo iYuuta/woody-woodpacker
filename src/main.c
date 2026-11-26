@@ -28,7 +28,6 @@ bool validate_file_basic(char *path, _data *data) {
 		return false;
 	}
 
-	data->input.file_size += 4;
 	return true;
 }
 
