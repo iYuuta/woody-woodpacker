@@ -1,9 +1,10 @@
 #include <fcntl.h>
+#include <stdio.h>
 #include <string.h>
 #include <woody.h>
 
 void elf_outfile(_data *data) {
-	data->_ofile = open(TPNAME, O_RDWR | O_CREAT | O_EXCL, 0700);
+	data->_ofile = open(TPNAME, O_RDWR | O_CREAT | O_TRUNC, 0700);
 	if (_unlikely_(data->_ofile < 0)) {
 		perror("open");
 		cleanup_lv1(data);
@@ -26,6 +27,34 @@ void elf_outfile(_data *data) {
 		exit(1);
 	}
 	close(data->_ofile);
+}
+
+void *tmp_elf_outfile(_data *data, size_t size) {
+	void *ptr = NULL;
+	int fd = open("woody", O_RDWR | O_CREAT | O_TRUNC, 0700);
+	if (_unlikely_(fd < 0)) {
+		perror("open");
+		cleanup_lv1(data);
+		exit(1);
+	}
+
+	size = lseek(fd, size - 1, SEEK_SET);
+	if (_unlikely_(size < 0)) {
+		perror("lseek");
+		cleanup_lv2(data);
+		exit(1);
+	}
+
+	write(fd, "", 1);
+
+	ptr = mmap(NULL, size, PROT_WRITE, MAP_SHARED, fd, 0);
+	if (ptr == MAP_FAILED) {
+		perror("mmap");
+		cleanup_lv12(data);
+		exit(1);
+	}
+	close(fd);
+	return ptr;
 }
 
 bool elf_encrypt(_data *data, uint16_t c_ph_entry) {
@@ -76,37 +105,69 @@ size_t round_up_page_size(size_t addr) {
 }
 
 void elf_inject(_data *data, uint16_t ph_entry, size_t highest_address) {
-	Elf64_Ehdr *_64Ehdr = (Elf64_Ehdr*)data->_imemptr;
-	Elf32_Ehdr *_32Ehdr = (Elf32_Ehdr*)data->_imemptr;
-	#define _dynEhdr_(f) (_likely_(data->input.arch == _64) ? _64Ehdr->f : _32Ehdr->f)
-	
-	uint64_t e_entry = _dynEhdr_(e_entry);
-	size_t size = 0;
-	void *ptr = load_stub("./stub/stub_64.bin", &size);
-	if (ptr == NULL) {
-		cleanup_lv1(data);
-		exit(1);
-	}
+    Elf64_Ehdr *_64Ehdr = (Elf64_Ehdr*)data->_imemptr;
+    Elf32_Ehdr *_32Ehdr = (Elf32_Ehdr*)data->_imemptr;
 
-	size_t stub_vaddr = round_up_page_size(highest_address) + (data->input.file_size % 4096);
-	int64_t entry_delta = (int64_t)e_entry - (int64_t)stub_vaddr;
+    #define _dynEhdr_(f) (_likely_(data->input.arch == _64) ? _64Ehdr->f : _32Ehdr->f)
 
-	wmemcpy((unsigned char *)(ptr) + (size - 8),  (unsigned char *)&entry_delta, 8); // copy entry delta so the stub can jump back bias-relative
+    bool is_64 = (data->input.arch == _64);
+    uint64_t e_entry = _dynEhdr_(e_entry);
+    size_t size = 0;
+    void *ptr = load_stub(is_64 ? "./asm/stub_64.bin" : "./asm/stub_32.bin", &size);
+    if (ptr == NULL) {
+        cleanup_lv1(data);
+        exit(1);
+    }
 
-	wmemcpy((unsigned char *)data->_omemptr, (unsigned char *)data->_imemptr, data->input.file_size); // temp copy of the original elf file before the encryption
+    size_t stub_vaddr = round_up_page_size(highest_address) + (data->input.file_size % 4096);
 
-	Elf64_Phdr *_64Phdr_stub = (Elf64_Phdr*)(data->_omemptr + _dynEhdr_(e_phoff) + ph_entry*_dynEhdr_(e_phentsize));
-	_64Phdr_stub->p_type = PT_LOAD;
-	_64Phdr_stub->p_offset = data->input.file_size;
-	_64Phdr_stub->p_flags = PF_R | PF_X;
-	_64Phdr_stub->p_vaddr = stub_vaddr;
-	_64Phdr_stub->p_paddr = stub_vaddr;
-	_64Phdr_stub->p_align = 0x1000;
-	_64Phdr_stub->p_filesz = size;
-	_64Phdr_stub->p_memsz = size;
-	Elf64_Ehdr *elf_header = (Elf64_Ehdr *)data->_omemptr;
-	elf_header->e_entry = stub_vaddr;
-	wmemcpy((unsigned char *)(data->_omemptr) + data->input.file_size, (unsigned char *)ptr, size);
+    if (!is_64 && stub_vaddr > UINT32_MAX) {
+        fprintf(stderr, "stub_vaddr overflows 32-bit address space. Fuck off!\n\n");
+        munmap(ptr, size);
+        cleanup_lv1(data);
+        exit(1);
+    }
+	void *outfile = tmp_elf_outfile(data, data->input.file_size + size);
+    wmemcpy((unsigned char *)outfile, (unsigned char *)data->_imemptr, data->input.file_size); // temp copy of the original elf file before the encryption
+
+    if (is_64) {
+        int64_t entry_delta = (int64_t)_64Ehdr->e_entry - (int64_t)stub_vaddr;
+        wmemcpy((unsigned char *)(ptr) + (size - 8), (unsigned char *)&entry_delta, 8);
+
+        Elf64_Phdr *_64Phdr_stub = (Elf64_Phdr*)(outfile + _64Ehdr->e_phoff + ph_entry*_64Ehdr->e_phentsize);
+        _64Phdr_stub->p_type = PT_LOAD;
+        _64Phdr_stub->p_offset = data->input.file_size;
+        _64Phdr_stub->p_flags = PF_R | PF_X;
+        _64Phdr_stub->p_vaddr = stub_vaddr;
+        _64Phdr_stub->p_paddr = stub_vaddr;
+        _64Phdr_stub->p_align = 0x1000;
+        _64Phdr_stub->p_filesz = size;
+        _64Phdr_stub->p_memsz = size;
+        Elf64_Ehdr *elf_header = (Elf64_Ehdr *)outfile;
+        elf_header->e_entry = stub_vaddr;
+    } else {
+        int32_t entry_delta = (int32_t)_32Ehdr->e_entry - (int32_t)stub_vaddr;
+        wmemcpy((unsigned char *)(ptr) + (size - 4), (unsigned char *)&entry_delta, 4);
+
+        Elf32_Phdr *_32Phdr_stub = (Elf32_Phdr*)(outfile + _32Ehdr->e_phoff + ph_entry*_32Ehdr->e_phentsize);
+        _32Phdr_stub->p_type = PT_LOAD;
+        _32Phdr_stub->p_offset = data->input.file_size;
+        _32Phdr_stub->p_flags = PF_R | PF_X;
+        _32Phdr_stub->p_vaddr = (Elf32_Addr)stub_vaddr;
+        _32Phdr_stub->p_paddr = (Elf32_Addr)stub_vaddr;
+        _32Phdr_stub->p_align = 0x1000;
+        _32Phdr_stub->p_filesz = (Elf32_Word)size;
+        _32Phdr_stub->p_memsz = (Elf32_Word)size;
+        Elf32_Ehdr *elf_header = (Elf32_Ehdr *)outfile;
+        elf_header->e_entry = (Elf32_Addr)stub_vaddr;
+    }
+
+    wmemcpy((unsigned char *)(outfile) + data->input.file_size, (unsigned char *)ptr, size);
+    if (munmap(ptr, size) != 0) {
+        fprintf(stderr, "munmap failed. Fuck off!\n");
+        cleanup_lv1(data);
+        exit(1);
+    }
 }
 
 int elf_pack_main(_data *data) {
