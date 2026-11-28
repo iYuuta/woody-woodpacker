@@ -38,25 +38,27 @@ void encipher(unsigned int num_rounds, uint32_t v[2], uint32_t key[4]) {
 	v[0]=v0; v[1]=v1;
 }
 
+extern void encipher64(unsigned int, uint32_t*, uint32_t*);
+
 bool elf_encrypt(_data *data, uint16_t c_ph_entry) {
 	Elf64_Ehdr *_64Ehdr = (Elf64_Ehdr*)data->_imemptr;
 	Elf32_Ehdr *_32Ehdr = (Elf32_Ehdr*)data->_imemptr;
-#define _dynEhdr_(f) (_likely_(data->input.arch == _64) ? _64Ehdr->f : _32Ehdr->f)
-	Elf64_Phdr *_64CPhdr = (Elf64_Phdr*)(data->_imemptr + _dynEhdr_(e_phoff) + c_ph_entry*_dynEhdr_(e_phentsize));
-	Elf32_Phdr *_32CPhdr = (Elf32_Phdr*)(data->_imemptr + _dynEhdr_(e_phoff) + c_ph_entry*_dynEhdr_(e_phentsize));
+	Elf64_Phdr *_64CPhdr = (Elf64_Phdr*)(data->_imemptr + _64Ehdr->e_phoff + c_ph_entry*_64Ehdr->e_phentsize);
+	Elf32_Phdr *_32CPhdr = (Elf32_Phdr*)(data->_imemptr + _32Ehdr->e_phoff + c_ph_entry*_32Ehdr->e_phentsize);
 #define _dynCPhdr_(f) (_likely_(data->input.arch == _64) ? _64CPhdr->f : _32CPhdr->f)
 
 	uint64_t offset = _dynCPhdr_( p_offset );
 	uint64_t size = _dynCPhdr_( p_filesz );
-	uint32_t v[2];
-	uint32_t key[4];
+	uint32_t v[2], key[4];
 	uint64_t i = 0;
+
+	//printf("found code entry %u, going for %lx size, offset %lu\n", c_ph_entry, size, offset);
 
 	wmemcpy((uint8_t*)key, (uint8_t*)data->input.key, 16);
 
 	for (; i < size; i += 8) {
 		wmemcpy((uint8_t*)v, data->_imemptr + offset + i, 8);
-		encipher(64, v, key);
+		encipher64(64, v, key);
 		wmemcpy(data->_omemptr + offset + i, (uint8_t*)v, 8);
 	}
 
@@ -106,8 +108,8 @@ void elf_inject(_data *data, uint16_t ph_entry, size_t highest_address) {
 	uint64_t e_entry = _dynEhdr_(e_entry);
 
 	//void *ptr = load_stub(is_64 ? "./asm/stub_64.bin" : "./asm/stub_32.bin", &size);
-	size_t size = data->stub.file_size;
 	void *ptr = data->stub._smemptr;
+	size_t size = data->stub.file_size;
 
 	size_t stub_vaddr = round_up_page_size(highest_address) + (data->input.file_size % 4096);
 
@@ -121,8 +123,6 @@ void elf_inject(_data *data, uint16_t ph_entry, size_t highest_address) {
 	//void *outfile = tmp_elf_outfile(data, data->input.file_size + size);
 	void *outfile = data->_omemptr;
 	
-	wmemcpy((unsigned char *)outfile, (unsigned char *)data->_imemptr, data->input.file_size); // temp copy of the original elf file before the encryption
-
 	if (is_64) {
 		int64_t entry_delta = (int64_t)_64Ehdr->e_entry - (int64_t)stub_vaddr;
 		wmemcpy((unsigned char *)(ptr) + (size - 8), (unsigned char *)&entry_delta, 8);
@@ -139,23 +139,31 @@ void elf_inject(_data *data, uint16_t ph_entry, size_t highest_address) {
 		Elf64_Ehdr *elf_header = (Elf64_Ehdr *)outfile;
 		elf_header->e_entry = stub_vaddr;
 	} else {
-		int32_t entry_delta = (int32_t)_32Ehdr->e_entry - (int32_t)stub_vaddr;
-		wmemcpy((unsigned char *)(ptr) + (size - 4), (unsigned char *)&entry_delta, 4);
+		Elf32_Phdr *_32CS = (Elf32_Phdr*)(data->_omemptr + _32Ehdr->e_phoff + code_seg*_32Ehdr->e_phentsize);
 
-		Elf32_Phdr *_32Phdr_stub = (Elf32_Phdr*)(outfile + _32Ehdr->e_phoff + ph_entry*_32Ehdr->e_phentsize);    
+		int32_t entry_delta = _32Ehdr->e_entry - stub_vaddr;
+		int32_t code_delta = _32Ehdr->e_entry - _32CS->p_vaddr;
+
+		wmemcpy(ptr + (size - 28), &entry_delta, 4);
+		wmemcpy(ptr + (size - 24), &code_delta, 4);
+		wmemcpy(ptr + (size - 20), &_32CS->p_memsz, 4);
+		wmemcpy(ptr + (size - 16), data->input.key, 16);
+
+		Elf32_Phdr *_32Phdr_stub = (Elf32_Phdr*)(data->_omemptr + _32Ehdr->e_phoff + ph_entry*_32Ehdr->e_phentsize);    
 		_32Phdr_stub->p_type = PT_LOAD;
 		_32Phdr_stub->p_offset = data->input.file_size;
-		_32Phdr_stub->p_flags = PF_R | PF_X;
-		_32Phdr_stub->p_vaddr = (Elf32_Addr)stub_vaddr;
-		_32Phdr_stub->p_paddr = (Elf32_Addr)stub_vaddr;
+		_32Phdr_stub->p_flags = PF_R | PF_X | PF_W;
+		_32Phdr_stub->p_vaddr = stub_vaddr;
+		_32Phdr_stub->p_paddr = stub_vaddr;
 		_32Phdr_stub->p_align = 0x1000;
-		_32Phdr_stub->p_filesz = (Elf32_Word)size;
-		_32Phdr_stub->p_memsz = (Elf32_Word)size;
-		Elf32_Ehdr *elf_header = (Elf32_Ehdr *)outfile;
+		_32Phdr_stub->p_filesz = size;
+		_32Phdr_stub->p_memsz = size;
+
+		Elf32_Ehdr *elf_header = (Elf32_Ehdr *)data->_omemptr;
 		elf_header->e_entry = (Elf32_Addr)stub_vaddr;
 	}
 
-	wmemcpy((unsigned char *)(outfile) + data->input.file_size, (unsigned char *)ptr, size);
+	wmemcpy(data->_omemptr + data->input.file_size, ptr, size);
 	if (munmap(ptr, size) != 0) {
 		fprintf(stderr, "munmap failed. Fuck off!\n");
 		cleanup_lv1(data);
@@ -191,7 +199,7 @@ int elf_pack_main(_data *data) {
 	}
 	elf_stub_prepare(data);
 	elf_outfile(data);
-	wmemcpy(data->_omemptr, data->_imemptr, e_phoff);
+	wmemcpy(data->_omemptr, data->_imemptr, data->input.file_size);
 
 	Elf64_Phdr *_64Phdr;
 	Elf32_Phdr *_32Phdr;
@@ -201,18 +209,21 @@ int elf_pack_main(_data *data) {
 		uint8_t segtypes_prefer_bitmap_magic = 0b000110001; // :0 PT_NULL, :4 PT_NOTE, :5 PT_SHLIB
 		uint32_t counter = 0xf; // :0-15 rank, :16-31 target_ph_entry
 		bool code_found = false;
-		size_t highest_address = 0;
+		uint16_t code_seg;
+		size_t highest_address = 0, seg_end;
 #define _SnoPref_(t) (((t) == PT_GNU_PROPERTY) || ((t) == PT_GNU_RELRO))
 		for (uint16_t c_ph=0; c_ph < e_phnum && c_ph < U16_MAX; c_ph++) {
 			_64Phdr = (Elf64_Phdr*)(data->_imemptr + e_phoff + c_ph*e_phentsize);
 			_32Phdr = (Elf32_Phdr*)(data->_imemptr + e_phoff + c_ph*e_phentsize);
 			if (_dynPhdr_(p_type) == PT_LOAD) {
-				size_t seg_end = (size_t)_dynPhdr_(p_vaddr) + (size_t)_dynPhdr_(p_memsz);
+				seg_end = (size_t)_dynPhdr_(p_vaddr) + (size_t)_dynPhdr_(p_memsz);
 				if (highest_address < seg_end)
 					highest_address = seg_end;
 			}
-			if (!code_found && _CsegHdr_(PF_X | PF_R)) 
+			if (!code_found && _CsegHdr_(PF_X | PF_R)) {
 				code_found = elf_encrypt(data, c_ph);
+				code_seg = c_ph;
+			}
 			else if ((1U << _dynPhdr_(p_type)) & segtypes_prefer_bitmap_magic) {
 				if (_dynPhdr_(p_type) < (counter&0xffff))
 					counter = (c_ph << 0x10) | _dynPhdr_(p_type);
@@ -227,7 +238,7 @@ int elf_pack_main(_data *data) {
 			cleanup_lv13(data);
 			return 1;
 		}
-		elf_inject(data, counter >> 0x10, highest_address);
+		elf_inject(data, counter >> 0x10, code_seg, highest_address);
 	}
 
 	cleanup_lv13(data);

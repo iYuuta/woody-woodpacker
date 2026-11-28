@@ -4,7 +4,7 @@ CFLAGS    = -Iinclude
 AS        = nasm
 ASFLAGS   = -f elf64
 LDFLAGS   =
-ASBFLAGS  = -f bin
+ASBFLAGS  = -f bin 
 
 C_SRCS        = $(wildcard c_src/*.c)
 ASS_SRCS      = $(wildcard ass_src/*.asm)
@@ -13,13 +13,13 @@ HEADERS       = $(wildcard include/*.h)
 
 C_OBJS        = $(patsubst c_src/%.c, build/%.o, $(C_SRCS))
 ASS_OBJS      = $(patsubst ass_src/%.asm, build/%.o, $(ASS_SRCS))
-STUB_BINS     = $(patsubst ass_src/%.s, stubs_bin/%.bin, $(ASS_STUB_SRCS))
+STUB_BINS     = $(patsubst ass_src/%.s, stubs_bin/%.bin, $(ASS_STUB_SRCS)) 
 OBJS          = $(C_OBJS) $(ASS_OBJS)
 
 all: $(NAME)
 
 $(NAME): $(OBJS) $(STUB_BINS)
-	$(CC) $(LDFLAGS) -fsanitize=address -g -o $(NAME) $(OBJS)
+	$(CC) $(LDFLAGS) -o $(NAME) $(OBJS)
 
 build/%.o: c_src/%.c $(HEADERS)
 	@mkdir -p $(dir $@)

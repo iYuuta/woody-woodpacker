@@ -36,7 +36,9 @@ uint8_t wmemcmp(uint8_t *str1, uint8_t *str2, uint64_t s) {
         return *str1 - *str2;
 }
 
-void wmemcpy(uint8_t *m1, uint8_t *m2, uint64_t s) {
+void wmemcpy(void *p1, void *p2, uint64_t s) {
+	uint8_t *m1 = (uint8_t*)p1;
+	uint8_t *m2 = (uint8_t*)p2;
 	for (; s; s--, m1++, m2++)
 		*m1 = *m2;
 }

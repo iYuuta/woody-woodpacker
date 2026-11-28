@@ -1,25 +1,90 @@
-BITS 32
+bits 32
 global _start
 
 _start:
-    push edx                ; save rtld_fini passed by ld.so in edx
-    push ecx                ; (will be clobbered by write's buf arg)
-    push ebx                ; (will be clobbered by write's fd arg)
+	sub esp, 4
+	pushad
 
-    mov eax, 4              ; sys_write (i386)
-    mov ebx, 1              ; fd 1 = stdout
-    mov ecx, msg            ; address of the string
-    mov edx, msg_len        ; length
-    int 0x80                ; syscall
+	mov eax, 4
+	mov ebx, 1
+	mov ecx, msg
+	mov edx, msg_len
+	int 0x80
+	
+	; calculate code segment
+	mov esi, _start
+	add esi, [c_segment]
+	mov ebx, key
+	push dword [c_segment_size]
 
-    pop ebx
-    pop ecx
-    pop edx                 ; restore rtld_fini
+.loop:
+	cmp dword [esp], 8
+	jb .done
+	
+	mov ecx, 0xc6ef3720
+	mov ebp, [esi]     ; v0
+	mov edi, [esi + 4] ; v1
 
-    mov eax, _start         ; eax = runtime stub base (load-bias adjusted)
-    add eax, [delta]        ; delta = original_entry - stub_vaddr
-    jmp eax
+.round:
+; v1 -= (((v0 << 4) ^ (v0 >> 5)) + v0) ^ (sum + key[(sum >> 11) & 3])
+	mov eax, ebp
+    	mov edx, ebp
+	shl eax, 4
+	shr edx, 5
+	xor eax, edx
+	add eax, ebp
 
-msg:     db "shit worked", 0xA
-msg_len: equ $ - msg
-delta:   dd 0               ; 4-byte delta on 32-bit
+	mov edx, ecx
+	shr edx, 11
+	and edx, 3
+	mov edx, [ebx + edx*4]
+	add edx, ecx
+
+	xor eax, edx
+	sub edi, eax
+
+; sum -= delta
+	sub ecx, 0x9E3779B9
+
+; v0 -= (((v1 << 4) ^ (v1 >> 5)) + v1) ^ (sum + key[sum & 3])
+ 	mov eax, edi
+	mov edx, edi
+	shl eax, 4
+	shr edx, 5
+	xor eax, edx
+	add eax, edi
+
+	mov edx, ecx
+	and edx, 3
+	mov edx, [ebx + edx*4]
+	add edx, ecx
+
+	xor eax, edx
+	sub ebp, eax
+
+	test ecx, ecx
+	jnz .round
+
+	mov [esi], ebp
+	mov [esi + 4], edi
+
+	add esi, 8 
+	sub dword [esp], 8
+	jmp .loop
+.done:
+	add esp, 4 ;remove counter
+	
+	; calculate e_entry
+	mov eax, _start
+	add eax, [p_entry]
+	mov [esp + 32], eax
+
+	popad
+	ret
+msg:            db "___OK,_SO?___", 0xa
+msg_len:        equ $ - msg
+p_entry:        dd 0         ; -28
+c_segment:      dd 0         ; -24
+c_segment_size: dd 0         ; -20
+key:            dd 0, 0, 0, 0; -16
+

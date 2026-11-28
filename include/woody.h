@@ -112,7 +112,7 @@ void wmemsetw(volatile uint16_t*, uint16_t, uint32_t);
 void wmemsetdw(volatile uint32_t*, uint32_t, uint32_t);
 uint8_t wmemcmp(uint8_t*, uint8_t*, uint64_t);
 uint8_t wstrcmp(uint8_t*, uint8_t*);
-void wmemcpy(uint8_t*, uint8_t*, uint64_t);
+void wmemcpy(void*, void*, uint64_t);
 void wstrcpy(uint8_t*, uint8_t*);
 uint16_t wstrlen(uint8_t*);
 
