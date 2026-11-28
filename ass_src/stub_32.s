@@ -4,22 +4,29 @@ global _start
 _start:
 	sub esp, 4
 	pushad
+	call .delta
+
+.delta:
+	pop ebp
+	sub ebp, .delta
 
 	mov eax, 4
 	mov ebx, 1
-	mov ecx, msg
+	lea ecx, [ebp + msg]
 	mov edx, msg_len
 	int 0x80
-	
+
 	; calculate code segment
 	mov esi, _start
-	add esi, [c_segment]
+	add esi, [ebp + c_segment]
 	mov ebx, key
-	push dword [c_segment_size]
+
+	push ebp
+	push dword [ebp + c_segment_size]
 
 .loop:
-	cmp dword [esp], 8
-	jb .done
+	cmp dword [esp], 0
+	jmp .done
 	
 	mov ecx, 0xc6ef3720
 	mov ebp, [esi]     ; v0
@@ -73,14 +80,15 @@ _start:
 	jmp .loop
 .done:
 	add esp, 4 ;remove counter
+	pop ebp
 	
 	; calculate e_entry
 	mov eax, _start
-	add eax, [p_entry]
+	add eax, [ebp + p_entry]
 	mov [esp + 32], eax
 
 	popad
-	ret
+	call [p_entry]
 msg:            db "___OK,_SO?___", 0xa
 msg_len:        equ $ - msg
 p_entry:        dd 0         ; -28

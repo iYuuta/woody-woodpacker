@@ -9,6 +9,7 @@ void elf_outfile(_data *data) {
 	}
 
 	size_t size = data->input.file_size + data->stub.file_size;
+	printf("outfile_size: %lu\n", size);
 	data->output.file_size = lseek(data->_ofile, size-1, SEEK_SET);
 	if (_unlikely_(data->output.file_size < 0)) {
 		perror("lseek");
@@ -98,7 +99,7 @@ size_t round_up_page_size(size_t addr) {
 	return addr + (4096 - (addr % 4096));
 }
 
-void elf_inject(_data *data, uint16_t ph_entry, size_t highest_address) {
+void elf_inject(_data *data, uint16_t ph_entry, void *_stub_input, size_t highest_address) {
 	Elf64_Ehdr *_64Ehdr = (Elf64_Ehdr*)data->_imemptr;
 	Elf32_Ehdr *_32Ehdr = (Elf32_Ehdr*)data->_imemptr;
 
@@ -113,6 +114,7 @@ void elf_inject(_data *data, uint16_t ph_entry, size_t highest_address) {
 
 	size_t stub_vaddr = round_up_page_size(highest_address) + (data->input.file_size % 4096);
 
+	printf("HIGHET_ADDR: %lX, STUB_VADDR: %lX\n, STUB_SIZE: %lX\n", highest_address, stub_vaddr, stub_vaddr - highest_address);
 	if (!is_64 && stub_vaddr > UINT32_MAX) {
 		fprintf(stderr, "stub_vaddr overflows 32-bit address space. Fuck off!\n\n");
 		munmap(ptr, size);
@@ -125,6 +127,7 @@ void elf_inject(_data *data, uint16_t ph_entry, size_t highest_address) {
 	
 	if (is_64) {
 		int64_t entry_delta = (int64_t)_64Ehdr->e_entry - (int64_t)stub_vaddr;
+		printf("P_ENTRY: %lX, REL: %lX\n", entry_delta, entry_delta + stub_vaddr);
 		wmemcpy((unsigned char *)(ptr) + (size - 8), (unsigned char *)&entry_delta, 8);
 
 		Elf64_Phdr *_64Phdr_stub = (Elf64_Phdr*)(outfile + _64Ehdr->e_phoff + ph_entry*_64Ehdr->e_phentsize);    
@@ -138,21 +141,17 @@ void elf_inject(_data *data, uint16_t ph_entry, size_t highest_address) {
 		_64Phdr_stub->p_memsz = size;
 		Elf64_Ehdr *elf_header = (Elf64_Ehdr *)outfile;
 		elf_header->e_entry = stub_vaddr;
+
 	} else {
-		Elf32_Phdr *_32CS = (Elf32_Phdr*)(data->_omemptr + _32Ehdr->e_phoff + code_seg*_32Ehdr->e_phentsize);
+		_32stub_in *_32stub = (_32stub_in*)_stub_input;
+		_32stub->p_entry -= stub_vaddr;
+		printf("P_ENTRY: %X, REL: %lX\n", _32stub->p_entry, _32stub->p_entry + stub_vaddr);
+		wmemcpy(ptr + (size - 28), _stub_input, 28);
 
-		int32_t entry_delta = _32Ehdr->e_entry - stub_vaddr;
-		int32_t code_delta = _32Ehdr->e_entry - _32CS->p_vaddr;
-
-		wmemcpy(ptr + (size - 28), &entry_delta, 4);
-		wmemcpy(ptr + (size - 24), &code_delta, 4);
-		wmemcpy(ptr + (size - 20), &_32CS->p_memsz, 4);
-		wmemcpy(ptr + (size - 16), data->input.key, 16);
-
-		Elf32_Phdr *_32Phdr_stub = (Elf32_Phdr*)(data->_omemptr + _32Ehdr->e_phoff + ph_entry*_32Ehdr->e_phentsize);    
+		Elf32_Phdr *_32Phdr_stub = (Elf32_Phdr*)(data->_omemptr + _32Ehdr->e_phoff + ph_entry*_32Ehdr->e_phentsize);
 		_32Phdr_stub->p_type = PT_LOAD;
 		_32Phdr_stub->p_offset = data->input.file_size;
-		_32Phdr_stub->p_flags = PF_R | PF_X | PF_W;
+		_32Phdr_stub->p_flags = PF_R | PF_X;
 		_32Phdr_stub->p_vaddr = stub_vaddr;
 		_32Phdr_stub->p_paddr = stub_vaddr;
 		_32Phdr_stub->p_align = 0x1000;
@@ -171,6 +170,45 @@ void elf_inject(_data *data, uint16_t ph_entry, size_t highest_address) {
 	}
 } 
 
+bool elf_find_text_section(_data *data, void *stub_input) {
+	Elf32_Ehdr *_32Ehdr = (Elf32_Ehdr*)data->_imemptr;
+	Elf64_Ehdr *_64Ehdr = (Elf64_Ehdr*)data->_imemptr;
+#define _dynEhdr_(f) (_likely_(data->input.arch == _64) ? _64Ehdr->f : _32Ehdr->f)
+	Elf32_Shdr *_32Shdr;
+	Elf64_Shdr *_64Shdr;
+#define _dynShdr_(f) (_likely_(data->input.arch == _64) ? _64Shdr->f : _32Shdr->f)
+
+	uint64_t e_shoff = _dynEhdr_(e_shoff);
+	uint64_t e_shnum = _dynEhdr_(e_shnum);
+	uint64_t e_shentsize = _dynEhdr_(e_shentsize);
+
+	if (!e_shoff || !e_shnum || !e_shentsize) 
+		return false;
+
+	Elf32_Shdr *_32Strndx = (Elf32_Shdr*)(data->_imemptr + e_shoff + e_shentsize*_32Ehdr->e_shstrndx);
+	Elf64_Shdr *_64Strndx = (Elf64_Shdr*)(data->_imemptr + e_shoff + e_shentsize*_64Ehdr->e_shstrndx);
+#define _dynStrt_(i) (_likely_(data->input.arch == _64) \
+		? (data->_imemptr + _64Strndx->sh_offset + i) \
+		: (data->_imemptr + _32Strndx->sh_offset + i))
+
+	for (uint16_t c_section = 0; c_section < e_shnum; c_section++) {
+		_32Shdr = (Elf32_Shdr*)(data->_imemptr + e_shoff + c_section*e_shentsize);
+		_64Shdr = (Elf64_Shdr*)(data->_imemptr + e_shoff + c_section*e_shentsize);
+		printf("%i:[%s]\n", c_section, _dynStrt_(_dynShdr_(sh_name)));
+		if (_dynShdr_(sh_type) == SHT_PROGBITS && (_dynShdr_(sh_flags) & SHF_EXECINSTR)
+			&& !wmemcmp(_dynStrt_( _dynShdr_(sh_name) ), ".text", 6)) {
+			_32stub_in *_32stub_input = (_32stub_in*)stub_input;
+			_64stub_in *_64stub_input = (_64stub_in*)stub_input;
+#define _dynStub_(f, v) (_likely_(data->input.arch == _64) ? (_64stub_input->f = v) : (_32stub_input->f = v))
+			_dynStub_(c_start, _dynEhdr_( e_entry ) - _dynShdr_( sh_addr ) );
+			_dynStub_(c_size, _dynShdr_( sh_size ) );
+			printf("FOUND IT!\n");
+			return true;
+		}
+	}
+	return false;
+}
+
 int elf_pack_main(_data *data) {
 	if (data->_imemptr[EI_DATA] != 1) {
 		fprintf(stderr, "Elf is MSB. Fuck off!\n");
@@ -186,7 +224,6 @@ int elf_pack_main(_data *data) {
 		cleanup_lv1(data);
 		return 1;
 	}
-
 	uint16_t e_type = _dynEhdr_(e_type);
 	uint64_t e_phoff = _dynEhdr_( e_phoff );
 	uint16_t e_phentsize = _dynEhdr_( e_phentsize );
@@ -204,12 +241,18 @@ int elf_pack_main(_data *data) {
 	Elf64_Phdr *_64Phdr;
 	Elf32_Phdr *_32Phdr;
 #define _dynPhdr_(f) (_likely_(data->input.arch == _64) ? _64Phdr->f : _32Phdr->f)
+	_32stub_in _32stub_input = {_32Ehdr->e_entry, 0, 0, 0};
+	_64stub_in _64stub_input = {_64Ehdr->e_entry, 0, 0, 0};
+	wmemcpy(_32stub_input.key, data->input.key, 0x10);
+	wmemcpy(_64stub_input.key, data->input.key, 0x10);
+	bool code_found = elf_find_text_section(data,
+			_likely_(data->input.arch == _64) ? (void*)&_64stub_input : (void*)&_32stub_input);
+
+#define _dynSIn_(f, v) (_likely_(data->input.arch == _64) ? (_64stub_input.f = v) : (_32stub_input.f = v))
 #define _CsegHdr_(m) ((_dynPhdr_( p_type ) == PT_LOAD) && ( ( _dynPhdr_( p_flags ) & (m) ) == (m) ))
 	{
 		uint8_t segtypes_prefer_bitmap_magic = 0b000110001; // :0 PT_NULL, :4 PT_NOTE, :5 PT_SHLIB
 		uint32_t counter = 0xf; // :0-15 rank, :16-31 target_ph_entry
-		bool code_found = false;
-		uint16_t code_seg;
 		size_t highest_address = 0, seg_end;
 #define _SnoPref_(t) (((t) == PT_GNU_PROPERTY) || ((t) == PT_GNU_RELRO))
 		for (uint16_t c_ph=0; c_ph < e_phnum && c_ph < U16_MAX; c_ph++) {
@@ -222,7 +265,8 @@ int elf_pack_main(_data *data) {
 			}
 			if (!code_found && _CsegHdr_(PF_X | PF_R)) {
 				code_found = elf_encrypt(data, c_ph);
-				code_seg = c_ph;
+				_dynSIn_(c_start, _dynEhdr_(e_entry) - _dynPhdr_(p_vaddr));
+				_dynSIn_(c_size, _dynPhdr_(p_memsz));
 			}
 			else if ((1U << _dynPhdr_(p_type)) & segtypes_prefer_bitmap_magic) {
 				if (_dynPhdr_(p_type) < (counter&0xffff))
@@ -230,17 +274,19 @@ int elf_pack_main(_data *data) {
 			}
 			else if ((counter&0xffff) == 0xf && _SnoPref_( _dynPhdr_( p_type ) ))
 				counter = (c_ph << 0x10) | 0xe;
-			wmemcpy(data->_omemptr + e_phoff + c_ph*e_phentsize,
-					data->_imemptr + e_phoff + c_ph*e_phentsize, e_phentsize);
+			/*wmemcpy(data->_omemptr + e_phoff + c_ph*e_phentsize,
+					data->_imemptr + e_phoff + c_ph*e_phentsize, e_phentsize);*/
 		}
 		if ((counter & 0xffff) == 0xf || !code_found) {
 			fprintf(stderr, "Could Not Work with this Elf!\n");
 			cleanup_lv13(data);
 			return 1;
 		}
-		elf_inject(data, counter >> 0x10, code_seg, highest_address);
+		elf_inject(data, counter >> 0x10,
+				_likely_(data->input.arch == _64) ? (void*)&_64stub_input : (void*)&_32stub_input,
+				highest_address);
 	}
-
+	munmap(data->stub._smemptr, data->stub.file_size);
 	cleanup_lv13(data);
 	return 0;
 }
