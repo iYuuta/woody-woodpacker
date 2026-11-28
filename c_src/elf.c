@@ -41,19 +41,16 @@ void encipher(unsigned int num_rounds, uint32_t v[2], uint32_t key[4]) {
 
 extern void encipher64(unsigned int, uint32_t*, uint32_t*);
 
-bool elf_encrypt(_data *data, uint16_t c_ph_entry) {
-	Elf64_Ehdr *_64Ehdr = (Elf64_Ehdr*)data->_imemptr;
-	Elf32_Ehdr *_32Ehdr = (Elf32_Ehdr*)data->_imemptr;
-	Elf64_Phdr *_64CPhdr = (Elf64_Phdr*)(data->_imemptr + _64Ehdr->e_phoff + c_ph_entry*_64Ehdr->e_phentsize);
-	Elf32_Phdr *_32CPhdr = (Elf32_Phdr*)(data->_imemptr + _32Ehdr->e_phoff + c_ph_entry*_32Ehdr->e_phentsize);
-#define _dynCPhdr_(f) (_likely_(data->input.arch == _64) ? _64CPhdr->f : _32CPhdr->f)
+bool elf_encrypt(_data *data, void *stub_input) {
+	_32stub_in *_32stub_input = (_32stub_in*)stub_input;
+	_64stub_in *_64stub_input = (_64stub_in*)stub_input;
+#define _dynStubG_(f) (_likely_(data->input.arch == _64) ? _64stub_input->f : _32stub_input->f)
 
-	uint64_t offset = _dynCPhdr_( p_offset );
-	uint64_t size = _dynCPhdr_( p_filesz );
+	int64_t offset = _dynStubG_( c_start );
+	int64_t size = _dynStubG_( c_size );
+
 	uint32_t v[2], key[4];
 	uint64_t i = 0;
-
-	//printf("found code entry %u, going for %lx size, offset %lu\n", c_ph_entry, size, offset);
 
 	wmemcpy((uint8_t*)key, (uint8_t*)data->input.key, 16);
 
@@ -203,7 +200,7 @@ bool elf_find_text_section(_data *data, void *stub_input) {
 			_dynStub_(c_start, _dynEhdr_( e_entry ) - _dynShdr_( sh_addr ) );
 			_dynStub_(c_size, _dynShdr_( sh_size ) );
 			printf("FOUND IT!\n");
-			return true;
+			return elf_encrypt(data, stub_input);
 		}
 	}
 	return false;
@@ -264,9 +261,10 @@ int elf_pack_main(_data *data) {
 					highest_address = seg_end;
 			}
 			if (!code_found && _CsegHdr_(PF_X | PF_R)) {
-				code_found = elf_encrypt(data, c_ph);
 				_dynSIn_(c_start, _dynEhdr_(e_entry) - _dynPhdr_(p_vaddr));
 				_dynSIn_(c_size, _dynPhdr_(p_memsz));
+				code_found = elf_encrypt(data, _likely_(data->input.arch == _64) 
+						? (void*)&_64stub_input : (void*)&_32stub_input);
 			}
 			else if ((1U << _dynPhdr_(p_type)) & segtypes_prefer_bitmap_magic) {
 				if (_dynPhdr_(p_type) < (counter&0xffff))
