@@ -39,6 +39,17 @@ void encipher(unsigned int num_rounds, uint32_t v[2], uint32_t key[4]) {
 	v[0]=v0; v[1]=v1;
 }
 
+void decipher(unsigned int num_rounds, uint32_t v[2], uint32_t const key[4]) {
+    unsigned int i;
+    uint32_t v0=v[0], v1=v[1], delta=0x9E3779B9, sum=delta*num_rounds;
+    for (i=0; i < num_rounds; i++) {
+        v1 -= (((v0 << 4) ^ (v0 >> 5)) + v0) ^ (sum + key[(sum>>11) & 3]);
+        sum -= delta;
+        v0 -= (((v1 << 4) ^ (v1 >> 5)) + v1) ^ (sum + key[sum & 3]);
+    }
+    v[0]=v0; v[1]=v1;
+}
+
 extern void encipher64(unsigned int, uint32_t*, uint32_t*);
 
 bool elf_encrypt(_data *data, void *stub_input) {
@@ -46,7 +57,7 @@ bool elf_encrypt(_data *data, void *stub_input) {
 	_64stub_in *_64stub_input = (_64stub_in*)stub_input;
 #define _dynStubG_(f) (_likely_(data->input.arch == _64) ? _64stub_input->f : _32stub_input->f)
 
-	int64_t offset = _dynStubG_( c_start );
+	int64_t offset = _dynStubG_( c_foff );
 	int64_t size = _dynStubG_( c_size );
 
 	uint32_t v[2], key[4];
@@ -56,7 +67,7 @@ bool elf_encrypt(_data *data, void *stub_input) {
 
 	for (; i < size; i += 8) {
 		wmemcpy((uint8_t*)v, data->_imemptr + offset + i, 8);
-		encipher64(64, v, key);
+		encipher(64, v, key);
 		wmemcpy(data->_omemptr + offset + i, (uint8_t*)v, 8);
 	}
 
@@ -142,13 +153,14 @@ void elf_inject(_data *data, uint16_t ph_entry, void *_stub_input, size_t highes
 	} else {
 		_32stub_in *_32stub = (_32stub_in*)_stub_input;
 		_32stub->p_entry -= stub_vaddr;
+		_32stub->c_start -= stub_vaddr;
 		printf("P_ENTRY: %X, REL: %lX\n", _32stub->p_entry, _32stub->p_entry + stub_vaddr);
-		wmemcpy(ptr + (size - 28), _stub_input, 28);
+		wmemcpy(ptr + (size - 28), (uint8_t*)_stub_input + 4, 28);
 
 		Elf32_Phdr *_32Phdr_stub = (Elf32_Phdr*)(data->_omemptr + _32Ehdr->e_phoff + ph_entry*_32Ehdr->e_phentsize);
 		_32Phdr_stub->p_type = PT_LOAD;
 		_32Phdr_stub->p_offset = data->input.file_size;
-		_32Phdr_stub->p_flags = PF_R | PF_X;
+		_32Phdr_stub->p_flags = PF_R | PF_X | PF_W;
 		_32Phdr_stub->p_vaddr = stub_vaddr;
 		_32Phdr_stub->p_paddr = stub_vaddr;
 		_32Phdr_stub->p_align = 0x1000;
@@ -197,7 +209,8 @@ bool elf_find_text_section(_data *data, void *stub_input) {
 			_32stub_in *_32stub_input = (_32stub_in*)stub_input;
 			_64stub_in *_64stub_input = (_64stub_in*)stub_input;
 #define _dynStub_(f, v) (_likely_(data->input.arch == _64) ? (_64stub_input->f = v) : (_32stub_input->f = v))
-			_dynStub_(c_start, _dynEhdr_( e_entry ) - _dynShdr_( sh_addr ) );
+			_dynStub_(c_foff, _dynShdr_( sh_offset ) );
+			_dynStub_(c_start, _dynShdr_( sh_addr ) );
 			_dynStub_(c_size, _dynShdr_( sh_size ) );
 			printf("FOUND IT!\n");
 			return elf_encrypt(data, stub_input);

@@ -81,6 +81,7 @@ typedef struct {
 } __attribute__((packed)) _stub;
 
 typedef struct {
+	int32_t		c_foff;
 	int32_t		p_entry;
 	int32_t		c_start;
 	uint32_t	c_size;
@@ -88,6 +89,7 @@ typedef struct {
 } __attribute__((packed)) _32stub_in;
 
 typedef struct {
+	int64_t		c_foff;
 	int64_t		p_entry;
 	int64_t		c_start;
 	uint32_t	c_size;
