@@ -25,6 +25,11 @@ void elf_outfile(_data *data) {
 		cleanup_lv12(data);
 		exit(1);
 	}
+	/*if (mprotect(data->_omemptr, size, PROT_READ|PROT_WRITE|PROT_EXEC)) {
+		perror("mprotect");
+		cleanup_lv12(data);
+		exit(1);
+	}*/
 	close(data->_ofile);
 }
 
@@ -64,10 +69,11 @@ bool elf_encrypt(_data *data, void *stub_input) {
 	uint64_t i = 0;
 
 	wmemcpy((uint8_t*)key, (uint8_t*)data->input.key, 16);
+	printf("ELF_ENCRYPT: key: %lx, %lx\n", *(uint64_t*)&key[0], *(uint64_t*)&key[2]);
 
 	for (; i < size; i += 8) {
 		wmemcpy((uint8_t*)v, data->_imemptr + offset + i, 8);
-		encipher(64, v, key);
+		encipher(0x40, v, key);
 		wmemcpy(data->_omemptr + offset + i, (uint8_t*)v, 8);
 	}
 
@@ -151,11 +157,13 @@ void elf_inject(_data *data, uint16_t ph_entry, void *_stub_input, size_t highes
 		elf_header->e_entry = stub_vaddr;
 
 	} else {
+		Elf32_Ehdr *elf_header = (Elf32_Ehdr *)data->_omemptr;
 		_32stub_in *_32stub = (_32stub_in*)_stub_input;
-		_32stub->p_entry -= stub_vaddr;
-		_32stub->c_start -= stub_vaddr;
+
+		_32stub->s_vaddr = stub_vaddr;
+		_32stub->p_entry = elf_header->e_entry;
 		printf("P_ENTRY: %X, REL: %lX\n", _32stub->p_entry, _32stub->p_entry + stub_vaddr);
-		wmemcpy(ptr + (size - 28), (uint8_t*)_stub_input + 4, 28);
+		wmemcpy(ptr + (size - 32), (uint8_t*)_stub_input + 4, 32);
 
 		Elf32_Phdr *_32Phdr_stub = (Elf32_Phdr*)(data->_omemptr + _32Ehdr->e_phoff + ph_entry*_32Ehdr->e_phentsize);
 		_32Phdr_stub->p_type = PT_LOAD;
@@ -167,7 +175,6 @@ void elf_inject(_data *data, uint16_t ph_entry, void *_stub_input, size_t highes
 		_32Phdr_stub->p_filesz = size;
 		_32Phdr_stub->p_memsz = size;
 
-		Elf32_Ehdr *elf_header = (Elf32_Ehdr *)data->_omemptr;
 		elf_header->e_entry = (Elf32_Addr)stub_vaddr;
 	}
 
@@ -212,6 +219,7 @@ bool elf_find_text_section(_data *data, void *stub_input) {
 			_dynStub_(c_foff, _dynShdr_( sh_offset ) );
 			_dynStub_(c_start, _dynShdr_( sh_addr ) );
 			_dynStub_(c_size, _dynShdr_( sh_size ) );
+			//_dynStub_(c_size, 0x10 );
 			printf("FOUND IT!\n");
 			return elf_encrypt(data, stub_input);
 		}
@@ -251,6 +259,7 @@ int elf_pack_main(_data *data) {
 	Elf64_Phdr *_64Phdr;
 	Elf32_Phdr *_32Phdr;
 #define _dynPhdr_(f) (_likely_(data->input.arch == _64) ? _64Phdr->f : _32Phdr->f)
+#define _dynPhdrS_(f,v) (_likely_(data->input.arch == _64) ? (_64Phdr->f=v) : (_32Phdr->f=v))
 	_32stub_in _32stub_input = {_32Ehdr->e_entry, 0, 0, 0};
 	_64stub_in _64stub_input = {_64Ehdr->e_entry, 0, 0, 0};
 	wmemcpy(_32stub_input.key, data->input.key, 0x10);
@@ -274,8 +283,9 @@ int elf_pack_main(_data *data) {
 					highest_address = seg_end;
 			}
 			if (!code_found && _CsegHdr_(PF_X | PF_R)) {
-				_dynSIn_(c_start, _dynEhdr_(e_entry) - _dynPhdr_(p_vaddr));
+				_dynSIn_(c_start, _dynPhdr_(p_vaddr));
 				_dynSIn_(c_size, _dynPhdr_(p_memsz));
+				//_dynSIn_(c_size, 0x10);
 				code_found = elf_encrypt(data, _likely_(data->input.arch == _64) 
 						? (void*)&_64stub_input : (void*)&_32stub_input);
 			}
@@ -285,8 +295,9 @@ int elf_pack_main(_data *data) {
 			}
 			else if ((counter&0xffff) == 0xf && _SnoPref_( _dynPhdr_( p_type ) ))
 				counter = (c_ph << 0x10) | 0xe;
-			/*wmemcpy(data->_omemptr + e_phoff + c_ph*e_phentsize,
-					data->_imemptr + e_phoff + c_ph*e_phentsize, e_phentsize);*/
+			_64Phdr = (Elf64_Phdr*)(data->_omemptr + e_phoff + c_ph*e_phentsize);
+			_32Phdr = (Elf32_Phdr*)(data->_omemptr + e_phoff + c_ph*e_phentsize);
+			//_dynPhdrS_(p_flags, (PF_X|PF_R|PF_W));
 		}
 		if ((counter & 0xffff) == 0xf || !code_found) {
 			fprintf(stderr, "Could Not Work with this Elf!\n");

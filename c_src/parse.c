@@ -116,10 +116,10 @@ bool parse_params(uint64_t c, char **v, _data *data) {
 	if (!data->input.isset_arch)
 		data->input.arch = _64;
 	if (!data->input.isset_key) {
-		//*(uint64_t*)data->input.key = _random64(1, U64_MAX);
-		//*(uint64_t*)(data->input.key+0x2) =_random64(1, U64_MAX);
-		*(uint64_t*)data->input.key = 0xDEADBEEFDEADBEEF;
-		*(uint64_t*)(data->input.key+0x2) = 0xDEADBEEFDEADBEEF;
+		*(uint64_t*)data->input.key = _random64(1, U64_MAX);
+		*(uint64_t*)(data->input.key+0x2) =_random64(1, U64_MAX);
+		//*(uint64_t*)data->input.key = 0x1111111111111111;
+		//*(uint64_t*)(data->input.key+0x2) = 0x1111111111111111;
 		printf("KEY MANUALLY SET!\n");
 	}
 
