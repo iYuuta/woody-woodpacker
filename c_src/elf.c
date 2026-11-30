@@ -98,7 +98,7 @@ size_t round_up_page_size(size_t addr) {
 	return addr + (4096 - (addr % 4096));
 }
 
-void elf_inject(_data *data, uint16_t ph_entry, size_t highest_address) {
+void elf_inject(_data *data, uint16_t ph_entry, uint16_t code_seg, size_t highest_address) {
 	Elf64_Ehdr *_64Ehdr = (Elf64_Ehdr*)data->_imemptr;
 	Elf32_Ehdr *_32Ehdr = (Elf32_Ehdr*)data->_imemptr;
 
@@ -107,35 +107,36 @@ void elf_inject(_data *data, uint16_t ph_entry, size_t highest_address) {
 	bool is_64 = (data->input.arch == _64);
 	uint64_t e_entry = _dynEhdr_(e_entry);
 
-	//void *ptr = load_stub(is_64 ? "./asm/stub_64.bin" : "./asm/stub_32.bin", &size);
-	void *ptr = data->stub._smemptr;
-	size_t size = data->stub.file_size;
-
 	size_t stub_vaddr = round_up_page_size(highest_address) + (data->input.file_size % 4096);
 
 	if (!is_64 && stub_vaddr > UINT32_MAX) {
 		fprintf(stderr, "stub_vaddr overflows 32-bit address space. Fuck off!\n\n");
-		munmap(ptr, size);
+		munmap(data->stub._smemptr, data->stub.file_size);
 		cleanup_lv1(data);
 		exit(1);
-	}   
+	}
 
 	//void *outfile = tmp_elf_outfile(data, data->input.file_size + size);
 	void *outfile = data->_omemptr;
 	
 	if (is_64) {
-		int64_t entry_delta = (int64_t)_64Ehdr->e_entry - (int64_t)stub_vaddr;
-		wmemcpy((unsigned char *)(ptr) + (size - 8), (unsigned char *)&entry_delta, 8);
+		Elf64_Phdr *_64CS = (Elf64_Phdr*)(data->_omemptr + _64Ehdr->e_phoff + code_seg*_64Ehdr->e_phentsize);
+
+		wmemcpy(data->stub._smemptr + (data->stub.file_size - 48), &e_entry, 8);
+		wmemcpy(data->stub._smemptr + (data->stub.file_size - 40), &stub_vaddr, 8);
+		wmemcpy(data->stub._smemptr + (data->stub.file_size - 32), &_64CS->p_vaddr, 8);
+		wmemcpy(data->stub._smemptr + (data->stub.file_size - 24), &_64CS->p_memsz, 8);
+		wmemcpy(data->stub._smemptr + (data->stub.file_size - 16), data->input.key, 16);
 
 		Elf64_Phdr *_64Phdr_stub = (Elf64_Phdr*)(outfile + _64Ehdr->e_phoff + ph_entry*_64Ehdr->e_phentsize);    
 		_64Phdr_stub->p_type = PT_LOAD;
 		_64Phdr_stub->p_offset = data->input.file_size;
-		_64Phdr_stub->p_flags = PF_R | PF_X;
+		_64Phdr_stub->p_flags = PF_R | PF_X | PF_W;
 		_64Phdr_stub->p_vaddr = stub_vaddr;
 		_64Phdr_stub->p_paddr = stub_vaddr;
 		_64Phdr_stub->p_align = 0x1000;
-		_64Phdr_stub->p_filesz = size;
-		_64Phdr_stub->p_memsz = size;
+		_64Phdr_stub->p_filesz = data->stub.file_size;
+		_64Phdr_stub->p_memsz = data->stub.file_size;
 		Elf64_Ehdr *elf_header = (Elf64_Ehdr *)outfile;
 		elf_header->e_entry = stub_vaddr;
 	} else {
@@ -144,10 +145,10 @@ void elf_inject(_data *data, uint16_t ph_entry, size_t highest_address) {
 		int32_t entry_delta = _32Ehdr->e_entry - stub_vaddr;
 		int32_t code_delta = _32Ehdr->e_entry - _32CS->p_vaddr;
 
-		wmemcpy(ptr + (size - 28), &entry_delta, 4);
-		wmemcpy(ptr + (size - 24), &code_delta, 4);
-		wmemcpy(ptr + (size - 20), &_32CS->p_memsz, 4);
-		wmemcpy(ptr + (size - 16), data->input.key, 16);
+		wmemcpy(data->stub._smemptr + (data->stub.file_size - 28), &entry_delta, 4);
+		wmemcpy(data->stub._smemptr + (data->stub.file_size - 24), &code_delta, 4);
+		wmemcpy(data->stub._smemptr + (data->stub.file_size - 20), &_32CS->p_memsz, 4);
+		wmemcpy(data->stub._smemptr + (data->stub.file_size - 16), data->input.key, 16);
 
 		Elf32_Phdr *_32Phdr_stub = (Elf32_Phdr*)(data->_omemptr + _32Ehdr->e_phoff + ph_entry*_32Ehdr->e_phentsize);    
 		_32Phdr_stub->p_type = PT_LOAD;
@@ -156,15 +157,15 @@ void elf_inject(_data *data, uint16_t ph_entry, size_t highest_address) {
 		_32Phdr_stub->p_vaddr = stub_vaddr;
 		_32Phdr_stub->p_paddr = stub_vaddr;
 		_32Phdr_stub->p_align = 0x1000;
-		_32Phdr_stub->p_filesz = size;
-		_32Phdr_stub->p_memsz = size;
+		_32Phdr_stub->p_filesz = data->stub.file_size;
+		_32Phdr_stub->p_memsz = data->stub.file_size;
 
 		Elf32_Ehdr *elf_header = (Elf32_Ehdr *)data->_omemptr;
 		elf_header->e_entry = (Elf32_Addr)stub_vaddr;
 	}
 
-	wmemcpy(data->_omemptr + data->input.file_size, ptr, size);
-	if (munmap(ptr, size) != 0) {
+	wmemcpy(data->_omemptr + data->input.file_size, data->stub._smemptr, data->stub.file_size);
+	if (munmap(data->stub._smemptr, data->stub.file_size) != 0) {
 		fprintf(stderr, "munmap failed. Fuck off!\n");
 		cleanup_lv1(data);
 		exit(1);
@@ -221,7 +222,8 @@ int elf_pack_main(_data *data) {
 					highest_address = seg_end;
 			}
 			if (!code_found && _CsegHdr_(PF_X | PF_R)) {
-				code_found = elf_encrypt(data, c_ph);
+				// code_found = elf_encrypt(data, c_ph);
+				code_found = true;
 				code_seg = c_ph;
 			}
 			else if ((1U << _dynPhdr_(p_type)) & segtypes_prefer_bitmap_magic) {
