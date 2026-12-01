@@ -1,64 +1,92 @@
-bits 64 
+bits 64
 
 section .text
 global encipher64
-; ------------------------------------------------------------------------------
-; void encipher(uint32_t num_rounds, uint32_t v[2], const uint32_t key[4])
-;   edi = num_rounds
-;   rsi = v
-;   rdx = key
-; ------------------------------------------------------------------------------
+
+;;; rdi=u32[2], rsi=u32[4]
 encipher64:
-    test    edi, edi
-    jz      .done
 
-    imul    r11d, edi, 0x9E3779B9   ; r11d = limit = delta * num_rounds
-    xor     ecx, ecx                ; ecx = sum = 0
-    mov     r8d, [rsi]              ; r8d = v0
-    mov     r9d, [rsi + 4]          ; r9d = v1
+	push rbx
+	push rbp
+	push rdx
+	push rcx
+	;;; ebx=sum
+	;;; ebp=v0
+	;;; edx=v1
+	;;; rcx=i
 
-.loop:
-    ; v0 += (((v1 << 4) ^ (v1 >> 5)) + v1) ^ (sum + key[sum & 3])
-    mov     eax, r9d
-    mov     r10d, r9d
-    shl     eax, 4
-    shr     r10d, 5
-    xor     eax, r10d
-    add     eax, r9d
+	mov ebp, [rdi]
+	mov edx, [rdi + 0x4]
 
-    mov     r10d, ecx
-    and     r10d, 3
-    mov     r10d, [rdx + r10*4]
-    add     r10d, ecx
+	mov ebx, 0
+	mov rcx, 0
+	.round_loop:
+		; step1
+		;      	r8d==(
+		;		((v1 << 4) ^ (v1 >> 5)) + v1
+		;	)
+		mov r8d, edx
+		shl r8d, 0x4
+		mov eax, edx
+		shr eax, 0x5
+		xor r8d, eax
+		add r8d, edx
+		;
+		;       r9d==(
+		;		sum + key[sum & 3]
+		;	)		
+		and rbx, 0x00000000ffffffff
+		mov rax, rbx
+		and rax, 0x3
+		mov r9d, [rsi + rax * 0x4]
+		add r9d, ebx
+		;
+		;       v0 += r8d ^ r9d
+		xor r8d, r9d
+		add ebp, r8d
 
-    xor     eax, r10d
-    add     r8d, eax
+		; step2
+		; sum += delta
+		add ebx, 0x9e3779b9
 
-    ; sum += delta
-    add     ecx, 0x9E3779B9
+		; step3
+		;	r8d==(
+		;		((v0 << 4) ^ (v0 >> 5)) + v0
+		;	)
+		mov r8d, ebp
+		shl r8d, 0x4
+		mov eax, ebp
+		shr eax, 0x5
+		xor r8d, eax
+		add r8d, ebp
+		;
+		;       r9d==(
+		;		sum + key[(sum>>11) & 3]
+		;	)
+		and rbx, 0x00000000ffffffff
+		mov rax, rbx
+		shr rax, 0xb
+		and rax, 0x3
+		mov r9d, [rsi + rax * 0x4]
+		add r9d, ebx
+		;
+		;	v1 += r8d ^ r9d
+		xor r8d, r9d
+		add edx, r8d
+			
+		inc rcx
+		cmp rcx, 0x40
+		jne .round_loop
+	
+	mov [rdi], ebp
+	mov [rdi + 0x4], edx
+	pop rcx
+	pop rdx
+	pop rbp
+	pop rbx
+	ret
 
-    ; v1 += (((v0 << 4) ^ (v0 >> 5)) + v0) ^ (sum + key[(sum >> 11) & 3])
-    mov     eax, r8d
-    mov     r10d, r8d
-    shl     eax, 4
-    shr     r10d, 5
-    xor     eax, r10d
-    add     eax, r8d
-
-    mov     r10d, ecx
-    shr     r10d, 11
-    and     r10d, 3
-    mov     r10d, [rdx + r10*4]
-    add     r10d, ecx
-
-    xor     eax, r10d
-    add     r9d, eax
-
-    cmp     ecx, r11d               ; loop until sum == delta * num_rounds
-    jne     .loop
-
-    mov     [rsi], r8d
-    mov     [rsi + 4], r9d
-
-.done:
-    ret
+	.exit:
+		mov rax, 0x3c ; exit
+		mov rdi, 1 
+		syscall

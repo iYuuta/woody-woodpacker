@@ -26,6 +26,10 @@
 #define PE_MAGIC           "\x50\x45\x00\x00"
 #define MACH_O_MAGIC       "\xfe\xed\xfa\xce"
 
+// XTEA
+#define XTEA_ROUNDS        0x40
+#define XTEA_DELTA         0x9e3779b9
+
 // KBYTES UNITS IN BYTES
 #define _64KB              0x10000
 #define _32KB              0x8000
@@ -108,6 +112,9 @@ typedef struct {
 	_stub		stub;
 } __attribute__((packed)) _data;
 
+// ass_src/xtea_encipher_64.asm
+extern void encipher64(uint32_t*, uint32_t*);
+
 // ENio.c
 uint16_t rd16(uint8_t*, bool);
 uint32_t rd32(uint8_t*, bool);
@@ -133,6 +140,10 @@ uint8_t wstrcmp(uint8_t*, uint8_t*);
 void wmemcpy(void*, void*, uint64_t);
 void wstrcpy(uint8_t*, uint8_t*);
 uint16_t wstrlen(uint8_t*);
+
+// xtea.c
+void encipher(uint32_t[], uint32_t[]);
+void decipher(uint32_t[], uint32_t[]);
 
 // print.c
 void print_usage(uint64_t);

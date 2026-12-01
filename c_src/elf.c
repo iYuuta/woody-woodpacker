@@ -27,30 +27,6 @@ void elf_outfile(_data *data) {
 	close(data->_ofile);
 }
 
-void encipher(unsigned int num_rounds, uint32_t v[2], uint32_t key[4]) {
-	unsigned int i;
-	uint32_t v0=v[0], v1=v[1], sum=0, delta=0x9E3779B9;
-	for (i=0; i < num_rounds; i++) {
-		v0 += (((v1 << 4) ^ (v1 >> 5)) + v1) ^ (sum + key[sum & 3]);
-		sum += delta;
-		v1 += (((v0 << 4) ^ (v0 >> 5)) + v0) ^ (sum + key[(sum>>11) & 3]);
-	}
-	v[0]=v0; v[1]=v1;
-}
-
-void decipher(unsigned int num_rounds, uint32_t v[2], uint32_t const key[4]) {
-    unsigned int i;
-    uint32_t v0=v[0], v1=v[1], delta=0x9E3779B9, sum=delta*num_rounds;
-    for (i=0; i < num_rounds; i++) {
-        v1 -= (((v0 << 4) ^ (v0 >> 5)) + v0) ^ (sum + key[(sum>>11) & 3]);
-        sum -= delta;
-        v0 -= (((v1 << 4) ^ (v1 >> 5)) + v1) ^ (sum + key[sum & 3]);
-    }
-    v[0]=v0; v[1]=v1;
-}
-
-extern void encipher64(unsigned int, uint32_t*, uint32_t*);
-
 bool elf_encrypt(_data *data, void *stub_input) {
 	_32stub_in *_32stub_input = (_32stub_in*)stub_input;
 	_64stub_in *_64stub_input = (_64stub_in*)stub_input;
@@ -66,7 +42,7 @@ bool elf_encrypt(_data *data, void *stub_input) {
 
 	for (; i < size; i += 8) {
 		wmemcpy((uint8_t*)v, data->_imemptr + offset + i, 8);
-		//encipher(0x40, v, key);
+		encipher64(v, key);
 		wmemcpy(data->_omemptr + offset + i, (uint8_t*)v, 8);
 	}
 
@@ -130,7 +106,7 @@ void elf_inject(_data *data, uint16_t ph_entry, void *_stub_input, size_t highes
 
 	_dynStubSet_(s_vaddr, stub_vaddr);
 	_dynStubSet_(p_entry, _dynEhdrGet_( e_entry ));
-		
+
 	wmemcpy(
 		data->stub._smemptr + (data->stub.file_size - stub_param_size), 
 		(uint8_t*)_stub_input + stub_c_foff_size,
