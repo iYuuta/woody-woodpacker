@@ -7,10 +7,10 @@ _start:
     push rdi
     push rsi
 
-    mov rax, 1              ; syscall number for write
-    mov rdi, 1              ; fd 1 = stdout
-    lea rsi, [rel msg]      ; address of the string
-    mov rdx, msg_len        ; length
+    mov rax, 1
+    mov rdi, 1
+    lea rsi, [rel msg]
+    mov rdx, msg_len
     syscall
 
     pop rsi
@@ -18,10 +18,16 @@ _start:
     pop rcx
     pop rdx                 ; restore rtld_fini
 
-    lea rax, [rel _start]    ; rax = runtime stub base (load-bias adjusted)
-    add rax, [rel delta]     ; delta = original_entry - stub_vaddr
+    lea rax, [rel _start]
+    sub rax, [rel stub_vaddr]
+    mov rbx, rax
+    add rax, [rel original_entry]
     jmp rax
 
-msg:     db "shit worked", 0xA
+msg:     db "shit worked again", 0xA
 msg_len: equ $ - msg
-delta:   dq 0
+original_entry: dq 0 ; -48
+stub_vaddr: dq 0; -40
+c_seg_vaddr: dq 0; -32
+c_seg_size: dq 0 ; -24
+key: dd 0, 0, 0, 0 ; -16
