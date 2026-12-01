@@ -22,11 +22,14 @@ _start:
 	mov edx, ebp
 	sub edx, [ebp + stub_vaddr]
 
-	lea ebx, [eax + edx] ;1st arg
+	lea ebx, [eax + edx] ; arg1
+	mov eax, ebx
 	and ebx, 0xfffff000 ;round to vpage
-	mov eax, 125 ;mprotect
-	mov ecx, [ebp + c_segment_size]
-	mov edx, 0x7 ;PROT_READ(1)|PROT_WRITE(2)|PROT_EXEC(4)
+	sub eax, ebx ;rounded bytes
+	mov ecx, [ebp + c_segment_size]; arg2
+	add ecx, eax ;adjust size to rounded/lost bytes
+	mov edx, dword 0x7 ; arg3 PROT_READ(1)|PROT_WRITE(2)|PROT_EXEC(4)
+	mov eax, 0x7d ; mprotect(125)
 	int 0x80
 	cmp eax, 0
 	jne .exit_lab
@@ -143,19 +146,22 @@ _start:
 	;mov edx, c_test_size
 	;int 0x80
 
+	jmp .exit_done
+
 	.exit_lab:
 		mov eax, 1
 		mov ebx, 1 
 		int 0x80
 
-	mov eax, [ebp + p_entry]
-	mov edx, ebp
-	sub edx, [ebp + stub_vaddr]
-	add eax, edx
-	mov [esp + 32], eax ; fill space
+	.exit_done:
+		mov eax, [ebp + p_entry]
+		mov edx, ebp
+		sub edx, [ebp + stub_vaddr]
+		add eax, edx
+		mov [esp + 32], eax ; fill space
 
-	popad ; freeing 32
-	ret ; jmp to esp, previously esp + 32
+		popad ; freeing 32
+		ret ; jmp to esp, previously esp + 32
 
 
 section .data
