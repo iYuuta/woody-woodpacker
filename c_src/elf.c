@@ -9,7 +9,6 @@ void elf_outfile(_data *data) {
 	}
 
 	size_t size = data->input.file_size + data->stub.file_size;
-	printf("outfile_size: %lu\n", size);
 	data->output.file_size = lseek(data->_ofile, size-1, SEEK_SET);
 	if (_unlikely_(data->output.file_size < 0)) {
 		perror("lseek");
@@ -25,11 +24,6 @@ void elf_outfile(_data *data) {
 		cleanup_lv12(data);
 		exit(1);
 	}
-	/*if (mprotect(data->_omemptr, size, PROT_READ|PROT_WRITE|PROT_EXEC)) {
-		perror("mprotect");
-		cleanup_lv12(data);
-		exit(1);
-	}*/
 	close(data->_ofile);
 }
 
@@ -69,7 +63,6 @@ bool elf_encrypt(_data *data, void *stub_input) {
 	uint64_t i = 0;
 
 	wmemcpy((uint8_t*)key, (uint8_t*)data->input.key, 16);
-	printf("ELF_ENCRYPT: key: %lx, %lx\n", *(uint64_t*)&key[0], *(uint64_t*)&key[2]);
 
 	for (; i < size; i += 8) {
 		wmemcpy((uint8_t*)v, data->_imemptr + offset + i, 8);
@@ -128,7 +121,6 @@ void elf_inject(_data *data, uint16_t ph_entry, void *_stub_input, size_t highes
 
 	size_t stub_vaddr = round_up_page_size(highest_address) + (data->input.file_size % 4096);
 
-	printf("HIGHET_ADDR: %lX, STUB_VADDR: %lX\n, STUB_SIZE: %lX\n", highest_address, stub_vaddr, stub_vaddr - highest_address);
 	if (!is_64 && stub_vaddr > UINT32_MAX) {
 		fprintf(stderr, "stub_vaddr overflows 32-bit address space. Fuck off!\n\n");
 		munmap(ptr, size);
@@ -141,7 +133,6 @@ void elf_inject(_data *data, uint16_t ph_entry, void *_stub_input, size_t highes
 	
 	if (is_64) {
 		int64_t entry_delta = (int64_t)_64Ehdr->e_entry - (int64_t)stub_vaddr;
-		printf("P_ENTRY: %lX, REL: %lX\n", entry_delta, entry_delta + stub_vaddr);
 		wmemcpy((unsigned char *)(ptr) + (size - 8), (unsigned char *)&entry_delta, 8);
 
 		Elf64_Phdr *_64Phdr_stub = (Elf64_Phdr*)(outfile + _64Ehdr->e_phoff + ph_entry*_64Ehdr->e_phentsize);    
@@ -162,7 +153,6 @@ void elf_inject(_data *data, uint16_t ph_entry, void *_stub_input, size_t highes
 
 		_32stub->s_vaddr = stub_vaddr;
 		_32stub->p_entry = elf_header->e_entry;
-		printf("P_ENTRY: %X, REL: %lX\n", _32stub->p_entry, _32stub->p_entry + stub_vaddr);
 		wmemcpy(ptr + (size - 32), (uint8_t*)_stub_input + 4, 32);
 
 		Elf32_Phdr *_32Phdr_stub = (Elf32_Phdr*)(data->_omemptr + _32Ehdr->e_phoff + ph_entry*_32Ehdr->e_phentsize);
@@ -210,7 +200,6 @@ bool elf_find_text_section(_data *data, void *stub_input) {
 	for (uint16_t c_section = 0; c_section < e_shnum; c_section++) {
 		_32Shdr = (Elf32_Shdr*)(data->_imemptr + e_shoff + c_section*e_shentsize);
 		_64Shdr = (Elf64_Shdr*)(data->_imemptr + e_shoff + c_section*e_shentsize);
-		printf("%i:[%s]\n", c_section, _dynStrt_(_dynShdr_(sh_name)));
 		if (_dynShdr_(sh_type) == SHT_PROGBITS && (_dynShdr_(sh_flags) & SHF_EXECINSTR)
 			&& !wmemcmp(_dynStrt_( _dynShdr_(sh_name) ), ".text", 6)) {
 			_32stub_in *_32stub_input = (_32stub_in*)stub_input;
@@ -220,7 +209,6 @@ bool elf_find_text_section(_data *data, void *stub_input) {
 			_dynStub_(c_start, _dynShdr_( sh_addr ) );
 			_dynStub_(c_size, _dynShdr_( sh_size ) );
 			//_dynStub_(c_size, 0x10 );
-			printf("FOUND IT!\n");
 			return elf_encrypt(data, stub_input);
 		}
 	}
@@ -237,11 +225,14 @@ int elf_pack_main(_data *data) {
 	Elf32_Ehdr *_32Ehdr = (Elf32_Ehdr*)data->_imemptr;
 #define _dynEhdr_(f) (_likely_(data->input.arch == _64) ? _64Ehdr->f : _32Ehdr->f)
 
-	if (_unlikely_(_dynEhdr_(e_ident[EI_CLASS])-1 != data->input.arch)) {
+	/*if (_unlikely_(_dynEhdr_(e_ident[EI_CLASS])-1 != data->input.arch)) {
 		fprintf(stderr, "Mismatched Architecture. See --help;\n");
 		cleanup_lv1(data);
 		return 1;
-	}
+	}*/
+	data->input.arch = _dynEhdr_(e_ident[EI_CLASS]) - 1;
+	
+
 	uint16_t e_type = _dynEhdr_(e_type);
 	uint64_t e_phoff = _dynEhdr_( e_phoff );
 	uint16_t e_phentsize = _dynEhdr_( e_phentsize );
