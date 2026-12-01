@@ -19,7 +19,7 @@ OBJS          = $(C_OBJS) $(ASS_OBJS)
 all: $(NAME)
 
 $(NAME): $(OBJS) $(STUB_BINS)
-	$(CC) $(LDFLAGS) -g -fsanitize=address -o $(NAME) $(OBJS)
+	$(CC) $(LDFLAGS) -ggdb3 -o $(NAME) $(OBJS)
 
 build/%.o: c_src/%.c $(HEADERS)
 	@mkdir -p $(dir $@)
