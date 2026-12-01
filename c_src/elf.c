@@ -66,7 +66,7 @@ bool elf_encrypt(_data *data, void *stub_input) {
 
 	for (; i < size; i += 8) {
 		wmemcpy((uint8_t*)v, data->_imemptr + offset + i, 8);
-		encipher(0x40, v, key);
+		//encipher(0x40, v, key);
 		wmemcpy(data->_omemptr + offset + i, (uint8_t*)v, 8);
 	}
 

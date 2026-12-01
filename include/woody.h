@@ -91,10 +91,10 @@ typedef struct {
 
 typedef struct {
 	int64_t		c_foff;
-	int64_t		s_vaddr; // -44
-	int64_t		p_entry; // -36
-	int64_t		c_start; // -28
-	uint32_t	c_size;  // -20
+	int64_t		p_entry; // -48
+	int64_t		s_vaddr; // -40
+	int64_t		c_start; // -32
+	uint64_t	c_size;  // -24
 	uint32_t	key[4];  // -16
 } __attribute__((packed)) _64stub_in;
 
