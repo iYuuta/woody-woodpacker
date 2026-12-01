@@ -107,67 +107,50 @@ size_t round_up_page_size(size_t addr) {
 }
 
 void elf_inject(_data *data, uint16_t ph_entry, void *_stub_input, size_t highest_address) {
-	Elf64_Ehdr *_64Ehdr = (Elf64_Ehdr*)data->_imemptr;
-	Elf32_Ehdr *_32Ehdr = (Elf32_Ehdr*)data->_imemptr;
+	Elf64_Ehdr *_64Ehdr = (Elf64_Ehdr*)data->_omemptr;
+	Elf32_Ehdr *_32Ehdr = (Elf32_Ehdr*)data->_omemptr;
+#define _dynEhdrGet_(f) (_likely_(data->input.arch == _64) ? _64Ehdr->f : _32Ehdr->f)
+#define _dynEhdrSet_(f, v) (_likely_(data->input.arch == _64) ? (_64Ehdr->f=v) : (_32Ehdr->f=v))
+	_32stub_in *_32stub = (_32stub_in*)_stub_input;
+	_64stub_in *_64stub = (_64stub_in*)_stub_input;
+#define _dynStubGet_(f) (_likely_(data->input.arch == _64) ? _64stub->f : _32stub->f)
+#define _dynStubSet_(f, v) (_likely_(data->input.arch == _64) ? (_64stub->f=v) : (_32stub->f=v))
+	uint8_t stub_size = _likely_(data->input.arch == _64) ? sizeof(_64stub_in) : sizeof(_32stub_in);
+	uint8_t stub_c_foff_size = _likely_(data->input.arch == _64) ? sizeof(_64stub->c_foff) : sizeof(_32stub->c_foff);
+	uint8_t stub_param_size = stub_size - stub_c_foff_size;
 
-#define _dynEhdr_(f) (_likely_(data->input.arch == _64) ? _64Ehdr->f : _32Ehdr->f)
+	uint64_t stub_vaddr = round_up_page_size(highest_address) + (data->input.file_size % 4096);
 
-	bool is_64 = (data->input.arch == _64);
-	uint64_t e_entry = _dynEhdr_(e_entry);
-
-	size_t stub_vaddr = round_up_page_size(highest_address) + (data->input.file_size % 4096);
-
-	if (!is_64 && stub_vaddr > UINT32_MAX) {
+	if (_unlikely_(data->input.arch == _32 && stub_vaddr > UINT32_MAX)) {
 		fprintf(stderr, "stub_vaddr overflows 32-bit address space. Fuck off!\n\n");
 		munmap(data->stub._smemptr, data->stub.file_size);
 		cleanup_lv1(data);
 		exit(1);
 	}
 
-	//void *outfile = tmp_elf_outfile(data, data->input.file_size + size);
-	void *outfile = data->_omemptr;
-	
-	if (is_64) {
-		Elf64_Phdr *_64CS = (Elf64_Phdr*)(data->_omemptr + _64Ehdr->e_phoff + code_seg*_64Ehdr->e_phentsize);
+	_dynStubSet_(s_vaddr, stub_vaddr);
+	_dynStubSet_(p_entry, _dynEhdrGet_( e_entry ));
+		
+	wmemcpy(
+		data->stub._smemptr + (data->stub.file_size - stub_param_size), 
+		(uint8_t*)_stub_input + stub_c_foff_size,
+		stub_param_size
+	);
 
-		wmemcpy(data->stub._smemptr + (data->stub.file_size - 48), &e_entry, 8);
-		wmemcpy(data->stub._smemptr + (data->stub.file_size - 40), &stub_vaddr, 8);
-		wmemcpy(data->stub._smemptr + (data->stub.file_size - 32), &_64CS->p_vaddr, 8);
-		wmemcpy(data->stub._smemptr + (data->stub.file_size - 24), &_64CS->p_memsz, 8);
-		wmemcpy(data->stub._smemptr + (data->stub.file_size - 16), data->input.key, 16);
+	Elf64_Phdr *_64Phdr_ph = (Elf64_Phdr*)(data->_omemptr + _64Ehdr->e_phoff + ph_entry*_64Ehdr->e_phentsize); 
+	Elf32_Phdr *_32Phdr_ph = (Elf32_Phdr*)(data->_omemptr + _32Ehdr->e_phoff + ph_entry*_32Ehdr->e_phentsize);
+#define _dynPhdrSet_(f, v) (_likely_(data->input.arch == _64) ? (_64Phdr_ph->f=v) : (_32Phdr_ph->f=v))
 
-		Elf64_Phdr *_64Phdr_stub = (Elf64_Phdr*)(outfile + _64Ehdr->e_phoff + ph_entry*_64Ehdr->e_phentsize);    
-		_64Phdr_stub->p_type = PT_LOAD;
-		_64Phdr_stub->p_offset = data->input.file_size;
-		_64Phdr_stub->p_flags = PF_R | PF_X | PF_W;
-		_64Phdr_stub->p_vaddr = stub_vaddr;
-		_64Phdr_stub->p_paddr = stub_vaddr;
-		_64Phdr_stub->p_align = 0x1000;
-		_64Phdr_stub->p_filesz = data->stub.file_size;
-		_64Phdr_stub->p_memsz = data->stub.file_size;
-		Elf64_Ehdr *elf_header = (Elf64_Ehdr *)outfile;
-		elf_header->e_entry = stub_vaddr;
+	_dynPhdrSet_(p_type, PT_LOAD);
+	_dynPhdrSet_(p_offset, data->input.file_size);
+	_dynPhdrSet_(p_flags, PF_R | PF_X | PF_W);
+	_dynPhdrSet_(p_vaddr, stub_vaddr);
+	_dynPhdrSet_(p_paddr, stub_vaddr);
+	_dynPhdrSet_(p_align, 0x1000);
+	_dynPhdrSet_(p_filesz, data->stub.file_size);
+	_dynPhdrSet_(p_memsz, data->stub.file_size);
 
-	} else {
-		Elf32_Ehdr *elf_header = (Elf32_Ehdr *)data->_omemptr;
-		_32stub_in *_32stub = (_32stub_in*)_stub_input;
-
-		_32stub->s_vaddr = stub_vaddr;
-		_32stub->p_entry = elf_header->e_entry;
-		wmemcpy(ptr + (size - 32), (uint8_t*)_stub_input + 4, 32);
-
-		Elf32_Phdr *_32Phdr_stub = (Elf32_Phdr*)(data->_omemptr + _32Ehdr->e_phoff + ph_entry*_32Ehdr->e_phentsize);
-		_32Phdr_stub->p_type = PT_LOAD;
-		_32Phdr_stub->p_offset = data->input.file_size;
-		_32Phdr_stub->p_flags = PF_R | PF_X | PF_W;
-		_32Phdr_stub->p_vaddr = stub_vaddr;
-		_32Phdr_stub->p_paddr = stub_vaddr;
-		_32Phdr_stub->p_align = 0x1000;
-		_32Phdr_stub->p_filesz = data->stub.file_size;
-		_32Phdr_stub->p_memsz = data->stub.file_size;
-
-		elf_header->e_entry = (Elf32_Addr)stub_vaddr;
-	}
+	_dynEhdrSet_(e_entry, stub_vaddr);
 
 	wmemcpy(data->_omemptr + data->input.file_size, data->stub._smemptr, data->stub.file_size);
 	if (munmap(data->stub._smemptr, data->stub.file_size) != 0) {
