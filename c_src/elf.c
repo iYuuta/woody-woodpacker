@@ -1,7 +1,7 @@
 #include <woody.h>
 
 void elf_outfile(_data *data) {
-	data->_ofile = open(TPNAME, O_RDWR | O_CREAT, 0700);
+	data->_ofile = open(TPNAME, O_RDWR | O_CREAT | O_TRUNC, 0700);
 	if (_unlikely_(data->_ofile < 0)) {
 		perror("open");
 		cleanup_lv1(data);
@@ -80,6 +80,13 @@ size_t round_up_page_size(size_t addr) {
 	if (addr % 4096 == 0)
 		return addr;
 	return addr + (4096 - (addr % 4096));
+}
+
+size_t round_up_64(size_t v) {
+
+	if (v % 64 == 0)
+		return v;
+	return v + (64 - (v % 64));
 }
 
 void elf_inject(_data *data, uint16_t ph_entry, void *_stub_input, size_t highest_address) {
@@ -167,7 +174,7 @@ bool elf_find_text_section(_data *data, void *stub_input) {
 #define _dynStub_(f, v) (_likely_(data->input.arch == _64) ? (_64stub_input->f = v) : (_32stub_input->f = v))
 			_dynStub_(c_foff, _dynShdr_( sh_offset ) );
 			_dynStub_(c_start, _dynShdr_( sh_addr ) );
-			_dynStub_(c_size, _dynShdr_( sh_size ) );
+			_dynStub_(c_size, round_up_64(_dynShdr_( sh_size )));
 			//_dynStub_(c_size, 0x10 );
 			return elf_encrypt(data, stub_input);
 		}
@@ -235,7 +242,7 @@ int elf_pack_main(_data *data) {
 			}
 			if (!code_found && _CsegHdr_(PF_X | PF_R)) {
 				_dynSIn_(c_start, _dynPhdr_(p_vaddr));
-				_dynSIn_(c_size, _dynPhdr_(p_memsz));
+				_dynSIn_(c_size, round_up_64(_dynPhdr_(p_memsz)));
 				//_dynSIn_(c_size, 0x10);
 				code_found = elf_encrypt(data, _likely_(data->input.arch == _64) 
 						? (void*)&_64stub_input : (void*)&_32stub_input);
