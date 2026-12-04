@@ -154,8 +154,11 @@ bool elf_find_text_section(_data *data, void *stub_input) {
 	uint64_t e_shoff = _dynEhdr_(e_shoff);
 	uint64_t e_shnum = _dynEhdr_(e_shnum);
 	uint64_t e_shentsize = _dynEhdr_(e_shentsize);
+	uint64_t e_shstrndx = _dynEhdr_(e_shstrndx);
 
-	if (!e_shoff || !e_shnum || !e_shentsize) 
+	if (!e_shoff || !e_shnum || !e_shentsize
+		|| e_shstrndx >= e_shnum
+		|| e_shoff + e_shentsize*e_shnum > data->input.file_size) 
 		return false;
 
 	Elf32_Shdr *_32Strndx = (Elf32_Shdr*)(data->_imemptr + e_shoff + e_shentsize*_32Ehdr->e_shstrndx);
@@ -175,7 +178,6 @@ bool elf_find_text_section(_data *data, void *stub_input) {
 			_dynStub_(c_foff, _dynShdr_( sh_offset ) );
 			_dynStub_(c_start, _dynShdr_( sh_addr ) );
 			_dynStub_(c_size, round_up_64(_dynShdr_( sh_size )));
-			//_dynStub_(c_size, 0x10 );
 			return elf_encrypt(data, stub_input);
 		}
 	}
@@ -205,7 +207,8 @@ int elf_pack_main(_data *data) {
 	uint16_t e_phentsize = _dynEhdr_( e_phentsize );
 	uint16_t e_phnum = _dynEhdr_( e_phnum );
 	if (_unlikely_((e_type != ET_DYN && e_type != ET_EXEC)
-				|| !e_phoff || !e_phentsize || !e_phnum)) {
+				|| !e_phoff || !e_phentsize || !e_phnum
+				|| e_phoff + e_phentsize*e_phnum > data->input.file_size)) {
 		fprintf(stderr, "Elf is NOT un Executable/Shared-Obj\n");
 		cleanup_lv1(data);
 		return 1;
@@ -241,9 +244,9 @@ int elf_pack_main(_data *data) {
 					highest_address = seg_end;
 			}
 			if (!code_found && _CsegHdr_(PF_X | PF_R)) {
+				_dynSIn_(c_foff, _dynPhdr_(p_offset));
 				_dynSIn_(c_start, _dynPhdr_(p_vaddr));
 				_dynSIn_(c_size, round_up_64(_dynPhdr_(p_memsz)));
-				//_dynSIn_(c_size, 0x10);
 				code_found = elf_encrypt(data, _likely_(data->input.arch == _64) 
 						? (void*)&_64stub_input : (void*)&_32stub_input);
 			}
