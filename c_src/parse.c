@@ -69,9 +69,24 @@ bool	op_key(int c, char **v, uint8_t *current_arg, _data*data) {
 	return true;
 }
 
-uint64_t _random64(uint64_t min, uint64_t max) {
-	srand(time(NULL));
-	return (rand() % (max - min + 1)) + min;
+uint64_t _random64(void) {
+    const char s[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    unsigned char b[8];
+    uint64_t k = 0;
+    int fd = open("/dev/urandom", O_RDONLY);
+    if (fd < 0) {
+		perror("open /dev/urandom"); 
+		exit(EXIT_FAILURE);
+	}
+    if (read(fd, b, sizeof b) != sizeof b) {
+        perror("read /dev/urandom");
+        close(fd);
+        exit(1);
+    }
+    close(fd);
+    for (int i = 0; i < 8; i++)
+        k = (k << 8) | (unsigned char)s[b[i] % (sizeof(s) - 1)];
+    return k;
 }
 
 bool parse_params(uint64_t c, char **v, _data *data) {
@@ -116,8 +131,8 @@ bool parse_params(uint64_t c, char **v, _data *data) {
 	if (!data->input.isset_arch)
 		data->input.arch = _64;
 	if (!data->input.isset_key) {
-		*(uint64_t*)data->input.key = _random64(1, U64_MAX);
-		*(uint64_t*)(data->input.key+0x2) =_random64(1, U64_MAX);
+		*(uint64_t*)data->input.key = _random64();
+		*(uint64_t*)(data->input.key+0x2) =_random64();
 		//*(uint64_t*)data->input.key = 0x1111111111111111;
 		//*(uint64_t*)(data->input.key+0x2) = 0x1111111111111111;
 	}
