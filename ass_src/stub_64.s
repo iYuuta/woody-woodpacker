@@ -3,64 +3,44 @@ global _start
 
 _start:
     push rdx                ; save rtld_fini at process entry (glibc calls it at exit)
-    push rcx
-    push rdi
-    push rsi
 
-    ; ---- 2. banner ----------------------------------------------------------
-    mov rax, 1              ; SYS_write
-    mov rdi, 1              ; fd 1 = stdout
-    lea rsi, [rel msg]      ; buffer (RIP-relative: works at any base)
-    mov rdx, msg_len        ; length
-    syscall                 ; clobbers rcx and r11 - both are dead here
+    mov rax, 1          ; syscall for write
+    mov rdi, 1
+    lea rsi, [rel msg]
+    mov rdx, msg_len
+    syscall
 
-    ; ---- 3. load bias --------------------------------------------------------
-    lea rax, [rel _start]
-    sub rax, [rel stub_vaddr]
-    mov rbx, rax
+    lea rax, [rel _start]       ; _start vadd + load bias
+    sub rax, [rel stub_vaddr]   ; load bias
+    mov rbx, rax                ; save load bias
 
-    ; ---- 4. make the code region writable -----------------------------------
     mov rdi, rbx
     add rdi, [rel c_seg_vaddr]      ; rdi = runtime region start (maybe unaligned)
     mov rsi, [rel c_seg_size]
     mov r9, rdi
     mov r8, rdi                     ; save encrypted code address before adding mem page allignement
-    and rdi, -4096                  ; rdi = start of the containing page
-    sub r9, rdi                     ; r9  = bytes we rounded down (0..4095)
-    add rsi, r9                     ; rsi = length still covering the whole region
+    and rdi, -4096                  ; start of the containing page
+    sub r9, rdi                     ; bytes we rounded down (0..4095)
+    add rsi, r9                     ; length still covering the whole region
     mov edx, 7                      ; PROT_READ|PROT_WRITE|PROT_EXEC
-    mov rax, 10                     ; SYS_mprotect
+    mov rax, 10                     ; syscall for mprotect
     syscall
-    lea  rbp, [rel key]
+    test rax, rax                   ; check if mrpotect failed
+    js   .mprotect_fail
+
+    lea  rbp, [rel key]             ; &key
     mov  r11, [rel c_seg_size]
-    shr  r11, 3                    ; r11 = block count = size/8
-    jz   .decrypt_done             ; nothing to decrypt
+    shr  r11, 3                     ; block count
+    jz   .decrypt_done              ; nothing to decrypt
 
-
-;   rbx = load bias
-;   rdi = start of the region's alligned page
-;   r8 = start of the encrypted code
-;   r9 = page-allign offset
-;   rsi = c_seg_size + r9
-;   rbp = &key
-;   r11 = number of blocks
 
 .decrypt_start:
-    mov eax, [r8]
-    mov edx, [r8 + 4]
-    add r8, 8
+    mov eax, [r8]       ; v[0]
+    mov edx, [r8 + 4]   ; v[1]
+    add r8, 8           ; go to the next block
     mov r10d, 0x40      ; num of rounds
     mov r9d, 0x9e3779b9 ; delta
-    imul r9d, r10d      ; sum = delta * num of rounds\
-
-;   eax = v0            persistent. written only by `sub eax, edi` (v0 half)
-;   edx = v1            persistent. written only by `sub edx, edi` (v1 half)
-;   edi, esi, ecx       scratch (RHS acc, 2nd-shift / key, index)
-;   r9d = sum           reset per block in .decrypt_start, then only `sub r9d, delta`
-;   r10d = i            round counter, reset per block
-;   r11  = blocks       see above; decremented once per block
-;   r8   = block ptr    advanced by 8 in .decrypt_start
-;   never write: rbp, rbx
+    imul r9d, r10d      ; sum = delta * num of rounds
 
 .decrypt_block:
     mov edi, eax        ; temp v0
@@ -92,43 +72,50 @@ _start:
     xor edi, esi        ; result of (((v1 << 4) ^ (v1 >> 5)) + v1) ^ (sum + key[sum & 3])
     sub eax, edi        ; v0 -= (((v1 << 4) ^ (v1 >> 5)) + v1) ^ (sum + key[sum & 3])
 
-    dec r10d
-    jnz .decrypt_block
+    dec r10d            ; decrement the round counter
+    jnz .decrypt_block  ; if rounds > 0 repeat
 
-    mov [r8 - 8], eax
-    mov [r8 - 4], edx
-    dec r11
-    jnz .decrypt_start
+    mov [r8 - 8], eax   ; v[0] = v0
+    mov [r8 - 4], edx   ; v[1] = v1
+    dec r11             ; decrement block counter
+    jnz .decrypt_start  ; if block counter > 0 go to the next block
 
 .decrypt_done:
-    mov rdi, rbx
-    add rdi, [rel c_seg_vaddr]
-    mov rsi, [rel c_seg_size]
-    mov r9, rdi
-    and rdi, -4096
-    sub r9, rdi
-    add rsi, r9
-    mov edx, 5
-    mov rax, 10
+    mov rdi, rbx        ; load bias
+    add rdi, [rel c_seg_vaddr] ; add code seg vaddress to the load bias
+    mov rsi, [rel c_seg_size]  ; code seg size
+    mov r9, rdi         ; temp save of code seg vaddress
+    and rdi, -4096      ; calc start of the containing mem page
+    sub r9, rdi         ; bytes we need to round down
+    add rsi, r9         ; calc the length covering the whole code seg with page allignement
+    mov edx, 5          ; PROT_READ|PROT_EXEC
+    mov rax, 10         ; mprotect syscall
     syscall
 
-    ; ---- 7. restore registers and jump to the original entry ----------------
+    test rax, rax       ; check if mrprotect failed
+    js   .mprotect_fail
 
-    pop rsi
-    pop rdi
-    pop rcx
     pop rdx                         ; rtld_fini back in place
 
-    mov rax, rbx
-    add rax, [rel original_entry]    ; runtime entry = bias + link-time entry
-    jmp rax
+    mov rax, rbx                    ; load bias
+    add rax, [rel original_entry]   ; add original entry point vaddr to the load bias
+    jmp rax                         ; resume the program's execution
 
-; =============================================================================
-;  data: the last 48 bytes of this file; the packer patches them by offset
-;  from the end, so this section must stay last and key must stay last.
-; =============================================================================
-msg:            db "shit worked", 0xA
+.mprotect_fail:
+    mov  rax, 1                     ; syscall for write
+    mov  rdi, 2
+    lea  rsi, [rel errmsg]
+    mov  rdx, errmsg_len
+    syscall
+
+    mov  eax, 60                    ; syscall for exit
+    mov  edi, 1
+    syscall
+
+msg:            db "....WOODY....", 0xA
 msg_len:        equ $ - msg
+errmsg:         db "mprotect failed", 0xA
+errmsg_len:     equ $ - errmsg
 original_entry: dq 0 ; -48
 stub_vaddr:     dq 0 ; -40
 c_seg_vaddr:    dq 0 ; -32

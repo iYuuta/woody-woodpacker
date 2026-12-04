@@ -45,7 +45,9 @@ bool elf_encrypt(_data *data, void *stub_input) {
 		encipher64(v, key);
 		wmemcpy(data->_omemptr + offset + i, (uint8_t*)v, 8);
 	}
-
+	write(1, "key_value: ", 11);
+	write(1, &data->input.key, 16);
+	write(1, "\n", 1);
 	return true;
 }
 

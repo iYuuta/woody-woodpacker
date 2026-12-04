@@ -158,7 +158,7 @@ _start:
 
 section .data
 
-	msg:            db "____PACKER____", 0xa
+	msg:            db "....WOODY....", 0xa
 	msg_len:        equ $ - msg
 	stub_vaddr:     dd 0 ; -32
 	p_entry:        dd 0 ; -28
