@@ -211,10 +211,10 @@ int elf_pack_main(_data *data) {
 	uint64_t e_phoff = _dynEhdr_( e_phoff );
 	uint16_t e_phentsize = _dynEhdr_( e_phentsize );
 	uint16_t e_phnum = _dynEhdr_( e_phnum );
-	if (_unlikely_((e_type != ET_DYN && e_type != ET_EXEC)
+	if (_unlikely_((e_type != ET_EXEC)
 				|| !e_phoff || !e_phentsize || !e_phnum
 				|| e_phoff + e_phentsize*e_phnum > data->input.file_size)) {
-		fprintf(stderr, "Elf is NOT un Executable/Shared-Obj\n");
+		fprintf(stderr, "Elf is NOT Executable, ET_EXEC only!\n");
 		cleanup_lv1(data);
 		return 1;
 	}
