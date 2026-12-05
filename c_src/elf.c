@@ -1,33 +1,5 @@
 #include <woody.h>
 
-void elf_outfile(_data *data) {
-	data->_ofile = open(TPNAME, O_RDWR | O_CREAT, 0700);
-	if (_unlikely_(data->_ofile < 0)) {
-		perror("open");
-		cleanup_lv1(data);
-		exit(1);
-	}
-
-	size_t size = data->input.file_size + data->stub.file_size;
-	data->output.file_size = lseek(data->_ofile, size-1, SEEK_SET);
-	if (_unlikely_(data->output.file_size < 0)) {
-		perror("lseek");
-		cleanup_lv12(data);
-		exit(1);
-	}
-
-	write(data->_ofile, "", 1);
-
-	data->_omemptr = mmap(NULL, size, PROT_WRITE, MAP_SHARED, data->_ofile, 0);
-	if (data->_omemptr == MAP_FAILED) {
-		perror("mmap");
-		cleanup_lv12(data);
-		ft_unlink(TPNAME);
-		exit(1);
-	}
-	close(data->_ofile);
-}
-
 bool elf_encrypt(_data *data, void *stub_input) {
 	_32stub_in *_32stub_input = (_32stub_in*)stub_input;
 	_64stub_in *_64stub_input = (_64stub_in*)stub_input;
@@ -50,46 +22,6 @@ bool elf_encrypt(_data *data, void *stub_input) {
 	write(1, &data->input.key, 16);
 	write(1, "\n", 1);
 	return true;
-}
-
-void  elf_stub_prepare(_data* data) {
-	data->stub._sfile = open(_likely_(data->input.arch == _64)
-			? "./stubs_bin/stub_64.bin"
-			: "./stubs_bin/stub_32.bin" , O_RDONLY);
-
-	if (data->stub._sfile == -1) {
-		fprintf(stderr, "Stub code doesn't exist. Fuck off!\n");
-		exit(1);
-	}
-
-	off_t length = lseek(data->stub._sfile, 0, SEEK_END);
-	if (length <= 0) {
-		fprintf(stderr, "just Fuck off!\n");
-		close(data->stub._sfile);
-		exit(1);
-	}
-	data->stub.file_size = (size_t)length;
-
-	data->stub._smemptr = mmap(NULL, data->stub.file_size, PROT_READ | PROT_WRITE, MAP_PRIVATE, data->stub._sfile, 0);
-	close(data->stub._sfile);
-	if (data->stub._smemptr == MAP_FAILED) {
-		fprintf(stderr, "mmap failed. Fuck off!\n");
-		exit(1);
-	}
-}
-
-size_t round_up_page_size(size_t addr) {
-
-	if (addr % 4096 == 0)
-		return addr;
-	return addr + (4096 - (addr % 4096));
-}
-
-size_t round_up_64(size_t v) {
-
-	if (v % 64 == 0)
-		return v;
-	return v + (64 - (v % 64));
 }
 
 void elf_inject(_data *data, uint16_t ph_entry, void *_stub_input, size_t highest_address) {
@@ -199,13 +131,7 @@ int elf_pack_main(_data *data) {
 	Elf32_Ehdr *_32Ehdr = (Elf32_Ehdr*)data->_imemptr;
 #define _dynEhdr_(f) (_likely_(data->input.arch == _64) ? _64Ehdr->f : _32Ehdr->f)
 
-	/*if (_unlikely_(_dynEhdr_(e_ident[EI_CLASS])-1 != data->input.arch)) {
-		fprintf(stderr, "Mismatched Architecture. See --help;\n");
-		cleanup_lv1(data);
-		return 1;
-	}*/
 	data->input.arch = _dynEhdr_(e_ident[EI_CLASS]) - 1;
-	
 
 	uint16_t e_type = _dynEhdr_(e_type);
 	uint64_t e_phoff = _dynEhdr_( e_phoff );
@@ -231,8 +157,9 @@ int elf_pack_main(_data *data) {
 	_64stub_in _64stub_input = {_64Ehdr->e_entry, 0, 0, 0};
 	wmemcpy(_32stub_input.key, data->input.key, 0x10);
 	wmemcpy(_64stub_input.key, data->input.key, 0x10);
+
 	bool code_found = elf_find_text_section(data,
-			_likely_(data->input.arch == _64) ? (void*)&_64stub_input : (void*)&_32stub_input);
+		_likely_(data->input.arch == _64) ? (void*)&_64stub_input : (void*)&_32stub_input);
 
 #define _dynSIn_(f, v) (_likely_(data->input.arch == _64) ? (_64stub_input.f = v) : (_32stub_input.f = v))
 #define _CsegHdr_(m) ((_dynPhdr_( p_type ) == PT_LOAD) && ( ( _dynPhdr_( p_flags ) & (m) ) == (m) ))

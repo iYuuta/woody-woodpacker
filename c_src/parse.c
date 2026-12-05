@@ -4,12 +4,6 @@ bool 	op_general_check(bool op_var) {
 	return (op_var);
 }
 
-bool	op_verbose(int c, char **v, uint8_t *current_arg, _data* data) {
-	if (op_general_check(data->input.verbose)) return false;
-	data->input.verbose = true;
-	return true;
-}
-
 bool 	op_type(int c, char **v, uint8_t *current_arg, _data* data) {
 	if (op_general_check(data->input.isset_type)
 		|| c - (*current_arg + 1) < 2) return false;
@@ -92,11 +86,11 @@ uint64_t _random64(void) {
 bool parse_params(uint64_t c, char **v, _data *data) {
 
 	bool	valid_arg;
-	char	possible_one_char_param[0x4];
+	char	possible_one_char_param[0x3];
 
-	char	*one_char_args = "-v-t-a-k";
-	char	*full_name_args[value_params_size] = { "--verbose", "--type", "--architecture", "--key" };
-	bool	(*param_ops[value_params_size])(int, char**, uint8_t*, _data*) = { op_verbose, op_type, op_architecture, op_key };
+	char	*one_char_args = "-t-a-k";
+	char	*full_name_args[value_params_size] = { "--type", "--architecture", "--key" };
+	bool	(*param_ops[value_params_size])(int, char**, uint8_t*, _data*) = { op_type, op_architecture, op_key };
 
 
 	if (_unlikely_(c == 2 && (!wstrcmp(v[c-1], "-V") || !wstrcmp(v[c-1], "--version")))) {
@@ -133,8 +127,6 @@ bool parse_params(uint64_t c, char **v, _data *data) {
 	if (!data->input.isset_key) {
 		*(uint64_t*)data->input.key = _random64();
 		*(uint64_t*)(data->input.key+0x2) =_random64();
-		//*(uint64_t*)data->input.key = 0x1111111111111111;
-		//*(uint64_t*)(data->input.key+0x2) = 0x1111111111111111;
 	}
 
 	return true;

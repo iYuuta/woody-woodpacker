@@ -19,7 +19,7 @@
 #define PNAME              "woody_woodpacker"
 #define woody_version      "0x1 <foundations.>"
 #define TPNAME             "woody"
-#define value_params_size   0x4
+#define value_params_size   0x3
 
 // FILE SIGNATURES
 #define ELF_MAGIC          "\x7f\x45\x4c\x46"
@@ -117,6 +117,14 @@ extern void encipher64(uint32_t*, uint32_t*);
 
 // ass_src/ft_unlink64.asm
 extern void ft_unlink(uint8_t *);
+
+// utils.c
+size_t round_up_page_size(size_t);
+size_t round_up_64(size_t);
+
+// file_io.c
+void elf_outfile(_data*);
+void elf_stub_prepare(_data*);
 
 // ENio.c
 uint16_t rd16(uint8_t*, bool);
