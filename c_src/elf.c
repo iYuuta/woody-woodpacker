@@ -1,7 +1,7 @@
 #include <woody.h>
 
 void elf_outfile(_data *data) {
-	data->_ofile = open(TPNAME, O_RDWR | O_CREAT | O_TRUNC, 0700);
+	data->_ofile = open(TPNAME, O_RDWR | O_CREAT, 0700);
 	if (_unlikely_(data->_ofile < 0)) {
 		perror("open");
 		cleanup_lv1(data);
@@ -12,7 +12,7 @@ void elf_outfile(_data *data) {
 	data->output.file_size = lseek(data->_ofile, size-1, SEEK_SET);
 	if (_unlikely_(data->output.file_size < 0)) {
 		perror("lseek");
-		cleanup_lv2(data);
+		cleanup_lv12(data);
 		exit(1);
 	}
 
@@ -22,6 +22,7 @@ void elf_outfile(_data *data) {
 	if (data->_omemptr == MAP_FAILED) {
 		perror("mmap");
 		cleanup_lv12(data);
+		ft_unlink(TPNAME);
 		exit(1);
 	}
 	close(data->_ofile);
@@ -109,7 +110,8 @@ void elf_inject(_data *data, uint16_t ph_entry, void *_stub_input, size_t highes
 	if (_unlikely_(data->input.arch == _32 && stub_vaddr > UINT32_MAX)) {
 		fprintf(stderr, "stub_vaddr overflows 32-bit address space. Fuck off!\n\n");
 		munmap(data->stub._smemptr, data->stub.file_size);
-		cleanup_lv1(data);
+		cleanup_lv13(data);
+		ft_unlink(TPNAME);
 		exit(1);
 	}
 
@@ -128,7 +130,7 @@ void elf_inject(_data *data, uint16_t ph_entry, void *_stub_input, size_t highes
 
 	_dynPhdrSet_(p_type, PT_LOAD);
 	_dynPhdrSet_(p_offset, data->input.file_size);
-	_dynPhdrSet_(p_flags, PF_R | PF_X | PF_W);
+	_dynPhdrSet_(p_flags, PF_R | PF_X);
 	_dynPhdrSet_(p_vaddr, stub_vaddr);
 	_dynPhdrSet_(p_paddr, stub_vaddr);
 	_dynPhdrSet_(p_align, 0x1000);
@@ -140,7 +142,8 @@ void elf_inject(_data *data, uint16_t ph_entry, void *_stub_input, size_t highes
 	wmemcpy(data->_omemptr + data->input.file_size, data->stub._smemptr, data->stub.file_size);
 	if (munmap(data->stub._smemptr, data->stub.file_size) != 0) {
 		fprintf(stderr, "munmap failed. Fuck off!\n");
-		cleanup_lv1(data);
+		cleanup_lv13(data);
+		ft_unlink(TPNAME);
 		exit(1);
 	}
 } 
@@ -260,11 +263,11 @@ int elf_pack_main(_data *data) {
 				counter = (c_ph << 0x10) | 0xe;
 			_64Phdr = (Elf64_Phdr*)(data->_omemptr + e_phoff + c_ph*e_phentsize);
 			_32Phdr = (Elf32_Phdr*)(data->_omemptr + e_phoff + c_ph*e_phentsize);
-			//_dynPhdrS_(p_flags, (PF_X|PF_R|PF_W));
 		}
 		if ((counter & 0xffff) == 0xf || !code_found) {
 			fprintf(stderr, "Could Not Work with this Elf!\n");
 			cleanup_lv13(data);
+			ft_unlink(TPNAME);
 			return 1;
 		}
 		elf_inject(data, counter >> 0x10,

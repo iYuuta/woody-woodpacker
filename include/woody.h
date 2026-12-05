@@ -115,6 +115,9 @@ typedef struct {
 // ass_src/xtea_encipher_64.asm
 extern void encipher64(uint32_t*, uint32_t*);
 
+// ass_src/ft_unlink64.asm
+extern void ft_unlink(uint8_t *);
+
 // ENio.c
 uint16_t rd16(uint8_t*, bool);
 uint32_t rd32(uint8_t*, bool);
